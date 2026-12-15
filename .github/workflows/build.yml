@@ -29,16 +29,16 @@ jobs:
           trap 'rm -f "$NEX_KEYSTORE_PATH"' EXIT
           printf '%s' "$NEX_KEYSTORE" | base64 --decode > "$NEX_KEYSTORE_PATH"
           chmod 600 "$NEX_KEYSTORE_PATH"
-          gradle :app:assembleRelease --stacktrace
-          cp app/build/outputs/apk/release/app-release.apk NEX-OS-0.5.0.apk
+          gradle :app:assembleRelease --stacktrace || (sleep 30; gradle :app:assembleRelease --stacktrace)
+          cp app/build/outputs/apk/release/app-release.apk NEX-OS-0.5.1.apk
       - uses: actions/upload-artifact@v4
         with:
           name: NEX-OS-SYNAPSE
-          path: NEX-OS-0.5.0.apk
+          path: NEX-OS-0.5.1.apk
       - name: Publish release once
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ! gh release view v0.5.0 >/dev/null 2>&1; then
-            gh release create v0.5.0 NEX-OS-0.5.0.apk --target "$GITHUB_SHA" --title 'SYNAPSE v0.5.0' --notes 'SYNAPSE context profiles and neural flow.'
+          if ! gh release view v0.5.1 >/dev/null 2>&1; then
+            gh release create v0.5.1 NEX-OS-0.5.1.apk --target "$GITHUB_SHA" --title 'SYNAPSE v0.5.1' --notes 'SYNAPSE context profiles and neural flow.'
           fi

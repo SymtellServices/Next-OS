@@ -27,11 +27,11 @@ private fun shell(args: Array<String>): String {
 @Composable internal fun NexusPanel(ctx:Context) {
  var status by remember { mutableStateOf(bridgeStatus()) }; var output by remember { mutableStateOf("") }; var command by remember { mutableStateOf<String?>(null) }; var pkg by remember { mutableStateOf("") }; var confirm by remember { mutableStateOf(false) }
  val packages=remember { ctx.packageManager.queryIntentActivities(android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_LAUNCHER),0).map { it.activityInfo.packageName }.distinct().sorted() }
- LaunchedEffect(Unit){while(true){status=bridgeStatus();delay(1000)}}
+ LaunchedEffect(Unit){while(true){status=bridgeStatus();delay(5000)}}
  LaunchedEffect(command){val c=command?:return@LaunchedEffect; output="Working…";output=withContext(Dispatchers.IO){runCatching { shell(when(c){"identity"->arrayOf("id");"memory"->arrayOf("cat","/proc/meminfo");"network"->arrayOf("ip","addr");"package"->arrayOf("dumpsys","package",pkg);"privacy"->arrayOf("cmd","appops","get",pkg);"stop"->arrayOf("am","force-stop",pkg);else->error("Unknown command")}) }.getOrElse { "Unavailable: ${it.cause?.message ?: it.message}" }};command=null}
  Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
- Text("SHIZUKU / $status"); Button(onClick={runCatching{Shizuku.requestPermission(41)}.onFailure{output=it.message.orEmpty()}},enabled=status=="Authorization required"){Text("Authorize advanced access")}
- Text("Read-only command interface",fontSize=16.sp)
+ Text("SHIZUKU / $status"); if(status=="Authorization required") Button(onClick={runCatching{Shizuku.requestPermission(41)}.onFailure{output=it.message.orEmpty()}},enabled=status=="Authorization required"){Text("Authorize advanced access")}
+ Text("Diagnostics and confirmed system actions",fontSize=16.sp)
  listOf("identity" to "Shell identity", "memory" to "Memory diagnostics", "network" to "Network interfaces").forEach{(c,l)->OutlinedButton(onClick={command=c},enabled=command==null&&status.startsWith("Authorized")){Text(l)}}
  OutlinedTextField(pkg,{pkg=it},label={Text("Application package")},singleLine=true)
  Text(packages.filter{it.contains(pkg,true)}.take(6).joinToString("\n"),fontSize=11.sp)

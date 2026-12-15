@@ -1,0 +1,5 @@
+# SYNAPSE 0.5.1 candidate
+Baseline: fa95bdf389dbb5822b2f4c556ee8055263351072. Version code 8. Signing configuration unchanged.
+Implemented: categorized drawer with custom categories and persistent overrides, assistant selection, notification bodies/actions/removal, privacy filtering, telemetry page, measured core center, parent touch observer, home-only animation, lifecycle feed refresh, reduced polling, setup button visibility, build retry.
+Not yet implemented: full ECO profiles/thermal handling, event-driven telemetry and Shizuku callbacks, per-app notification priority, category rename/reorder/hide, backup/restore, haptics, complete persistent dock and styling, conditional HTTP, graph timestamps, app icon. No Android compilation or device tests performed.
+Test: signed upgrade; home/back/search; category overrides and restart; assistant selection; notifications and privacy; pulse alignment and touch; telemetry history; Shizuku and default launcher controls; feeds; overnight battery comparison. Do not publish as stable until tests pass.

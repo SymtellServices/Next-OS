@@ -38,15 +38,16 @@ internal val defaults=listOf(
  FeedSource("EMS / Medical","https://www.jems.com/feed/"),
  FeedSource("EMS / Medical","https://www.ems1.com/rss"))
 private val accent=Color(0xFF42F5E6)
-internal object NoticeStream { val entries=mutableStateListOf<PulseItem>() }
+internal object NoticeStream { val entries=mutableStateListOf<PulseItem>(); val active=mutableStateMapOf<String,StatusBarNotification>(); var test by mutableIntStateOf(0); var service:PulseNotifications?=null }
 class PulseNotifications:NotificationListenerService(){
+ override fun onListenerConnected(){ NoticeStream.service=this; NoticeStream.active.clear(); NoticeStream.entries.clear(); activeNotifications?.forEach{onNotificationPosted(it)} }
+ override fun onListenerDisconnected(){NoticeStream.service=null;NoticeStream.active.clear();NoticeStream.entries.clear()}
+ override fun onNotificationRemoved(sbn:StatusBarNotification){NoticeStream.active.remove(sbn.key);NoticeStream.entries.removeAll{it.link==sbn.key}}
  override fun onNotificationPosted(sbn:StatusBarNotification){
-  if(sbn.isOngoing || sbn.packageName==packageName) return
-  val title=sbn.notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
-  if(title.isBlank()) return
-  val label=runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(sbn.packageName,0)).toString() }.getOrDefault(sbn.packageName)
-  val item=PulseItem("Notification",label+": "+title,detail="Open the original notification from Android's notification shade.",time=sbn.postTime)
-  android.os.Handler(mainLooper).post { NoticeStream.entries.removeAll { it.title==item.title }; NoticeStream.entries.add(0,item); while(NoticeStream.entries.size>50) NoticeStream.entries.removeAt(50) }
+ if(sbn.isOngoing || sbn.packageName==packageName) return
+ val e=sbn.notification.extras; val title=e.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty(); val body=(e.getCharSequence(Notification.EXTRA_BIG_TEXT)?:e.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty()
+ val label=runCatching{packageManager.getApplicationLabel(packageManager.getApplicationInfo(sbn.packageName,0)).toString()}.getOrDefault(sbn.packageName)
+ NoticeStream.active[sbn.key]=sbn; NoticeStream.entries.removeAll{it.link==sbn.key}; NoticeStream.entries.add(0,PulseItem("Notification", "$label: $title",sbn.key,body,sbn.postTime))
  }
 }
 private fun fetch(address:String):String {
@@ -76,6 +77,8 @@ internal class PulseState(private val ctx:Context){
  fun request(){refresh++}
  fun setLocation(lat:String,lon:String){if(lat.toDoubleOrNull()?.let{it in -90.0..90.0}==true&&lon.toDoubleOrNull()?.let{it in -180.0..180.0}==true){latitude=lat;longitude=lon;prefs.edit().putString("lat",lat).putString("lon",lon).apply();request()}}
  fun changeSources(list:List<FeedSource>){sources=list;prefs.edit().putString("sources",JSONArray(list.map{JSONObject().put("category",it.category).put("url",it.url)}).toString()).apply();request()}
+ private var lastUpdate=0L; private var lastRequest=-1
+ suspend fun updateIfStale(){if(lastRequest!=refresh || android.os.SystemClock.elapsedRealtime()-lastUpdate>=30*60*1000L){update();lastUpdate=android.os.SystemClock.elapsedRealtime();lastRequest=refresh}}
  suspend fun update(){status="Refreshing…";val snapshot=sources;val lat=latitude;val lon=longitude;val old=entries
  val result=withContext(Dispatchers.IO){val output=mutableListOf<PulseItem>();val failures=mutableListOf<String>();for(s in snapshot){try{output+=parse(s,fetch(s.url))}catch(e:Exception){failures.add("${s.category}: ${s.url} / ${e.message ?: e.javaClass.simpleName}");output+=old.filter{it.category==s.category}}};var w:String?=null
  try{val j=JSONObject(fetch("https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current=temperature_2m,weather_code&temperature_unit=fahrenheit&daily=temperature_2m_max,temperature_2m_min&timezone=auto"));val c=j.getJSONObject("current");val d=j.getJSONObject("daily");w="${c.getDouble("temperature_2m").toInt()}°F / High ${d.getJSONArray("temperature_2m_max").getDouble(0).toInt()}° / Low ${d.getJSONArray("temperature_2m_min").getDouble(0).toInt()}°"}catch(e:Exception){failures.add("Weather forecast: ${e.message ?: e.javaClass.simpleName}")}
@@ -84,11 +87,11 @@ internal class PulseState(private val ctx:Context){
  entries=result.first;result.second?.let{weather=it};errors=result.third;status=if(result.third.isEmpty())"Updated / all requests succeeded" else "${result.third.size} requests failed / cached data may be shown";prefs.edit().putString("weather",weather).putString("cache",JSONArray(entries.map{JSONObject().put("category",it.category).put("title",it.title).put("link",it.link).put("detail",it.detail).put("time",it.time)}).toString()).apply()
  }
 }
-@Composable internal fun PulsePanel(state:PulseState,page:String,ctx:Context){
+@Composable internal fun PulsePanel(state:PulseState,page:String,ctx:Context,privateMode:Boolean=false){
  var selected by remember(page){mutableStateOf<PulseItem?>(null)};var filter by remember(page){mutableStateOf("All")};var category by remember{mutableStateOf("")};var url by remember{mutableStateOf("")};var lat by remember{mutableStateOf(state.latitude)};var lon by remember{mutableStateOf(state.longitude)}
  if(page=="sources") {LazyColumn(verticalArrangement=Arrangement.spacedBy(8.dp)){item{Text("Sources / HTTPS RSS or Atom",color=accent);OutlinedTextField(category,{category=it},label={Text("Category")});OutlinedTextField(url,{url=it},label={Text("Feed URL")});Button(onClick={state.changeSources(state.sources+FeedSource(category.trim(),url.trim()));category="";url=""},enabled=category.isNotBlank()&&url.startsWith("https://")){Text("Add source")}};items(state.sources){s->Row{Text(s.category+"\n"+s.url,Modifier.weight(1f),fontSize=12.sp);TextButton(onClick={state.changeSources(state.sources-s)}){Text("Remove")}}};item{Text("Weather location / decimal coordinates",color=accent);OutlinedTextField(lat,{lat=it},label={Text("Latitude")});OutlinedTextField(lon,{lon=it},label={Text("Longitude")});Button(onClick={state.setLocation(lat,lon)}){Text("Save location")};TextButton(onClick={state.changeSources(defaults)}){Text("Restore default feeds")}}};return}
- if(page=="comms"){Text("Notification titles are kept in memory only. Android may restrict sensitive content.",fontSize=12.sp);TextButton(onClick={ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))}){Text("Manage notification access")}}
- val list=if(page=="comms") NoticeStream.entries.toList() else if(page=="timeline") (NoticeStream.entries.toList()+state.entries).sortedByDescending{it.time} else state.entries
+ if(page=="comms"){ SignalPanel(ctx,privateMode);return }
+ val list=if(page=="comms") NoticeStream.entries.toList() else if(page=="timeline") ((if(privateMode) emptyList() else NoticeStream.entries.toList())+state.entries).sortedByDescending{it.time} else state.entries
  if(selected!=null){val item=selected!!;TextButton(onClick={selected=null}){Text("‹ Updates")};Text(item.title,color=accent,fontSize=20.sp);Text(item.detail.ifBlank{"Open the source for the full article."});if(item.link.startsWith("https://")||item.link.startsWith("http://"))Button(onClick={runCatching{ctx.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(item.link)))}}){Text("Open source")};return}
  if(page!="comms"){Text(state.weather,color=accent);Text(state.status,fontSize=11.sp);state.errors.forEach{Text(it,fontSize=10.sp,color=Color(0xFFFFAA66))};TextButton(onClick={state.request()}){Text("Refresh")};Row(Modifier.horizontalScroll(rememberScrollState())){(listOf("All")+list.map{it.category}.distinct()).forEach{c->TextButton(onClick={filter=c}){Text(c,color=if(filter==c)accent else Color.LightGray)}}}}
  LazyColumn {items(list.filter{filter=="All"||it.category==filter}){item->Column(Modifier.fillMaxWidth().clickable{selected=item}.padding(10.dp)){Text(item.category,color=accent,fontSize=10.sp);Text(item.title,fontSize=14.sp)};HorizontalDivider()};if(list.isEmpty())item{Text("No updates available yet.")}}
