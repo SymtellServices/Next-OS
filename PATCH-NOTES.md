@@ -1,3 +1,2 @@
-SYNAPSE 0.5.2 partial refinement candidate
-Implemented: vertical INDEX categories, compact list/grid, expanded heuristic classification, circuit segment touch lighting, frame-clock notification pulse, dim secondary background, feed status disclosure, duplicate weather ticker removal, workflow version updates.
-Not implemented: full ECO, notification priorities, backup/restore, category management expansion, persistent dock, NEXUS selector, graph improvements, haptics, complete layout audit. Android compilation and device performance unverified.
+SYNAPSE 0.5.3 candidate
+Dedicated notification event counter, core-local frame-timed pulse, static power-policy fallback, preview navigation, diagnostic status, expanded offline classification and feed error panel. ECO selector is partial: only Ultra Saver gates motion; other modes do not yet implement distinct rates. No Android compilation or device verification performed. Remaining approved features not implemented: full ECO, persistent dock, category management, backup/restore, notification priorities, event-driven telemetry, NEXUS selector, graph improvements, haptics and unified styling.

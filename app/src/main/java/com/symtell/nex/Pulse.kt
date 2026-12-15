@@ -38,16 +38,17 @@ internal val defaults=listOf(
  FeedSource("EMS / Medical","https://www.jems.com/feed/"),
  FeedSource("EMS / Medical","https://www.ems1.com/rss"))
 private val accent=Color(0xFF42F5E6)
-internal object NoticeStream { val entries=mutableStateListOf<PulseItem>(); val active=mutableStateMapOf<String,StatusBarNotification>(); var test by mutableIntStateOf(0); var service:PulseNotifications?=null }
+internal object NoticeStream { val entries=mutableStateListOf<PulseItem>(); val active=mutableStateMapOf<String,StatusBarNotification>(); var test by mutableIntStateOf(0); var pulseEvent by mutableLongStateOf(0L); var service:PulseNotifications?=null }
 class PulseNotifications:NotificationListenerService(){
- override fun onListenerConnected(){ NoticeStream.service=this; NoticeStream.active.clear(); NoticeStream.entries.clear(); activeNotifications?.forEach{onNotificationPosted(it)} }
+ override fun onListenerConnected(){ NoticeStream.service=this; NoticeStream.active.clear(); NoticeStream.entries.clear(); activeNotifications?.forEach{storeNotice(it,false)} }
  override fun onListenerDisconnected(){NoticeStream.service=null;NoticeStream.active.clear();NoticeStream.entries.clear()}
  override fun onNotificationRemoved(sbn:StatusBarNotification){NoticeStream.active.remove(sbn.key);NoticeStream.entries.removeAll{it.link==sbn.key}}
- override fun onNotificationPosted(sbn:StatusBarNotification){
+ override fun onNotificationPosted(sbn:StatusBarNotification){storeNotice(sbn,true)}
+ private fun storeNotice(sbn:StatusBarNotification,animate:Boolean){
  if(sbn.isOngoing || sbn.packageName==packageName) return
  val e=sbn.notification.extras; val title=e.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty(); val body=(e.getCharSequence(Notification.EXTRA_BIG_TEXT)?:e.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty()
  val label=runCatching{packageManager.getApplicationLabel(packageManager.getApplicationInfo(sbn.packageName,0)).toString()}.getOrDefault(sbn.packageName)
- NoticeStream.active[sbn.key]=sbn; NoticeStream.entries.removeAll{it.link==sbn.key}; NoticeStream.entries.add(0,PulseItem("Notification", "$label: $title",sbn.key,body,sbn.postTime))
+ if(animate && !title.contains("screenshot",true) && !NoticeStream.active.containsKey(sbn.key)) NoticeStream.pulseEvent++; NoticeStream.active[sbn.key]=sbn; NoticeStream.entries.removeAll{it.link==sbn.key}; NoticeStream.entries.add(0,PulseItem("Notification", "$label: $title",sbn.key,body,sbn.postTime))
  }
 }
 private fun fetch(address:String):String {
