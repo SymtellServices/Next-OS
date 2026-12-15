@@ -48,7 +48,7 @@ class PulseNotifications:NotificationListenerService(){
  if(sbn.isOngoing || sbn.packageName==packageName) return
  val e=sbn.notification.extras; val title=e.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty(); val body=(e.getCharSequence(Notification.EXTRA_BIG_TEXT)?:e.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty()
  val label=runCatching{packageManager.getApplicationLabel(packageManager.getApplicationInfo(sbn.packageName,0)).toString()}.getOrDefault(sbn.packageName)
- if(animate && !title.contains("screenshot",true) && !NoticeStream.active.containsKey(sbn.key)) NoticeStream.pulseEvent++; NoticeStream.active[sbn.key]=sbn; NoticeStream.entries.removeAll{it.link==sbn.key}; NoticeStream.entries.add(0,PulseItem("Notification", "$label: $title",sbn.key,body,sbn.postTime))
+ val previous=NoticeStream.entries.firstOrNull{it.link==sbn.key}; if(animate && !title.contains("screenshot",true) && (previous==null || previous.title!="$label: $title" || previous.detail!=body)) NoticeStream.pulseEvent++; NoticeStream.active[sbn.key]=sbn; NoticeStream.entries.removeAll{it.link==sbn.key}; NoticeStream.entries.add(0,PulseItem("Notification", "$label: $title",sbn.key,body,sbn.postTime))
  }
 }
 private fun fetch(address:String):String {

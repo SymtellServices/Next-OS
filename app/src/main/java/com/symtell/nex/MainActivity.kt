@@ -83,7 +83,7 @@ private data class AppEntry(val label:String,val intent:Intent,val icon:android.
  val privateMode=syn.profile=="Privacy"
  val activeMotion=launcherVisible && page=="home" && motion && eco!="Ultra Saver" && !saver && battery>20 && syn.profile !in listOf("Night","Privacy","Low power")
  var tx by remember { mutableStateOf(0f) }; var lastTx by remember { mutableLongStateOf(-1L) }
- var coreCenter by remember { mutableStateOf<Offset?>(null) }; var rootOrigin by remember { mutableStateOf(Offset.Zero) }; var touch by remember { mutableStateOf<Offset?>(null) }; var touchStarted by remember { mutableLongStateOf(0L) }; var touchFrame by remember { mutableLongStateOf(0L) }; LaunchedEffect(touchStarted,activeMotion) { if(activeMotion && touchStarted>0) { while(SystemClock.elapsedRealtime()-touchStarted<850) { withFrameNanos { }; touchFrame=SystemClock.elapsedRealtime() }; touch=null } }
+ var streamExpanded by remember { mutableStateOf(false) }; var coreRadius by remember { mutableFloatStateOf(0f) }; var coreCenter by remember { mutableStateOf<Offset?>(null) }; var rootOrigin by remember { mutableStateOf(Offset.Zero) }; var touch by remember { mutableStateOf<Offset?>(null) }; var touchStarted by remember { mutableLongStateOf(0L) }; var touchFrame by remember { mutableLongStateOf(0L) }; LaunchedEffect(touchStarted,activeMotion) { if(activeMotion && touchStarted>0) { while(SystemClock.elapsedRealtime()-touchStarted<850) { withFrameNanos { }; touchFrame=SystemClock.elapsedRealtime() }; touch=null } }
  val pulseProgress = remember { mutableFloatStateOf(1f) }
  var pulseRunning by remember { mutableStateOf(false) }; var pulseDiagnostic by remember { mutableStateOf("Awaiting event") }
  var handledPulse by remember { mutableLongStateOf(NoticeStream.pulseEvent) }
@@ -101,7 +101,7 @@ private data class AppEntry(val label:String,val intent:Intent,val icon:android.
  while(elapsed<3500000000L){ elapsed=withFrameNanos { it-start }; pulseProgress.floatValue=(elapsed/3500000000f).coerceIn(0f,1f) }
  } else { pulseDiagnostic="Static signal / power policy"; delay(3500) }
  pulseDiagnostic="Completed"
- } finally { pulseRunning=false; pulseProgress.floatValue=1f }
+ } catch(e:kotlinx.coroutines.CancellationException) { pulseDiagnostic="Cancelled / navigation or policy"; throw e } finally { pulseRunning=false; pulseProgress.floatValue=1f }
  }
  val angleState = if(activeMotion && (charging || rate>.1f || tx>.1f)) {
  val transition=rememberInfiniteTransition(label="environment")
@@ -123,32 +123,36 @@ private data class AppEntry(val label:String,val intent:Intent,val icon:android.
 
  
  }
- if(page=="home") Column(Modifier.fillMaxSize().padding(12.dp)) {
+ Column(Modifier.fillMaxSize().padding(horizontal=12.dp,vertical=6.dp)) {
+ Box(Modifier.weight(1f).fillMaxWidth()) {
+ if(page=="home") Column(Modifier.fillMaxSize()) {
  Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)) {
  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) { Text("NEX//OS",color=Cyan,fontSize=25.sp,fontFamily=FontFamily.Monospace); Text("SYNAPSE / ${syn.profile.uppercase()}",color=accent,fontSize=10.sp,modifier=Modifier.clickable{page="synapse"}) }
  Text((pulse.entries.filter{it.category!="Weather alert"}.take(5).joinToString("   //   "){it.title}.takeIf{it.isNotBlank()} ?: "POWER $battery%   //   RAM $memory%   //   RX ${rate.toInt()} KB/s   //   ${if(charging) "CHARGING" else "ON BATTERY"}   //   UPTIME ${uptime/60}H ${uptime%60}M"),color=yellow,fontSize=11.sp,modifier=Modifier.fillMaxWidth().background(yellow.copy(alpha=.08f)).padding(6.dp).then(if(activeMotion) Modifier.basicMarquee(iterations=Int.MAX_VALUE) else Modifier),maxLines=1)
  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) { Column { Text(clock,fontSize=49.sp,fontFamily=FontFamily.Monospace); Text(SimpleDateFormat("EEE / MMM dd",Locale.getDefault()).format(Date()).uppercase(),color=Cyan,fontSize=11.sp) }; Column(horizontalAlignment=Alignment.End) { Text(pulse.weather.substringBefore(" /"),color=yellow,fontSize=18.sp); Text(pulse.weather.substringAfter(" / ", "LOCAL WEATHER"),color=Cyan,fontSize=9.sp) } }
- Box(Modifier.fillMaxWidth().height(165.dp).onGloballyPositioned { coreCenter=it.positionInRoot()-rootOrigin+Offset(it.size.width/2f,it.size.height/2f) }.clickable { page=if(pulseRunning) "comms" else "system" },contentAlignment=Alignment.Center) {
+ Box(Modifier.fillMaxWidth().height(165.dp).onGloballyPositioned { coreCenter=it.positionInRoot()-rootOrigin+Offset(it.size.width/2f,it.size.height/2f); coreRadius=minOf(it.size.width,it.size.height)*.45f }.clickable { page=if(pulseRunning) "comms" else "system" },contentAlignment=Alignment.Center) {
  Canvas(Modifier.fillMaxSize()) { val angle=angleState.value; val r=size.minDimension*.45f; fun ring(rad:Float,col:Color,sweep:Float,width:Float,start:Float=-90f) { drawArc(col,start,sweep,false,topLeft=center-Offset(rad,rad),size=androidx.compose.ui.geometry.Size(rad*2,rad*2),style=Stroke(width.dp.toPx())) }; drawCircle(Cyan.copy(alpha=.08f),r); ring(r,Cyan.copy(alpha=.18f),360f,1f); ring(r*.91f,Cyan,battery.coerceIn(0,100)*3.6f,5f); ring(r*.78f,Coral,memory*3.6f,3f); ring(r*.68f,yellow,storage*3.6f,2f); rotate(if(activeMotion && charging) angle else 0f) { for(i in 0..59) rotate(i*6f) { drawLine(Cyan.copy(alpha=if(i%5==0) .8f else .25f),center+Offset(0f,-r*.96f),center+Offset(0f,-r),1.dp.toPx()) } }; if(activeMotion && charging) ring(r*.58f,Cyan,70f,2f,angle) }
- if(pulseRunning) Canvas(Modifier.matchParentSize()) {
- val p=pulseProgress.floatValue; val r=size.minDimension*.45f
- if(motion && !saver && eco!="Ultra Saver") {
- for(i in 0..2){val phase=(p*2f-i*.22f);if(phase in 0f..1f) drawCircle(accent.copy(alpha=(1f-phase)*.85f),r*(.55f+phase*.55f),center,style=Stroke(2.dp.toPx()))}
- } else drawCircle(accent,r,center,style=Stroke(2.dp.toPx()))
- }
- Column(horizontalAlignment=Alignment.CenterHorizontally) { Text(if(pulseRunning) "SIGNAL RECEIVED" else "DEVICE CORE",color=accent,fontSize=10.sp); Text(if(pulseRunning) "INCOMING" else if(battery in 0..100) "$battery%" else "N/A",fontSize=if(pulseRunning) 22.sp else 40.sp); Text(if(pulseRunning) "OPEN SIGNAL" else if(charging) "CHARGING" else "POWER",color=yellow,fontSize=10.sp) }
+ Column(horizontalAlignment=Alignment.CenterHorizontally) { Text(if(pulseRunning) "SIGNAL RECEIVED" else "DEVICE CORE",color=accent,fontSize=10.sp); Text(if(pulseRunning) "INCOMING" else if(battery in 0..100) "$battery%" else "N/A",fontSize=if(pulseRunning) 17.sp else 40.sp); Text(if(pulseRunning) "OPEN SIGNAL" else if(charging) "CHARGING" else "POWER",color=yellow,fontSize=10.sp) }
  }
  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) { Metric("MEMORY", "$memory%",memory/100f,Cyan,Modifier.weight(1f)); Metric("STORAGE","$storage%",storage/100f,Coral,Modifier.weight(1f)); Metric("RX KB/S",rate.toInt().toString(),(rate/1024).coerceIn(0f,1f),yellow,Modifier.weight(1f)) }
- HorizontalDivider(color=Cyan.copy(alpha=.5f)); Text("01 / LIVE STREAM",color=Cyan,fontSize=12.sp)
+ HorizontalDivider(color=Cyan.copy(alpha=.5f)); Text("01 / LIVE STREAM  ${if(streamExpanded) "−" else "+"}",color=Cyan,fontSize=12.sp,modifier=Modifier.fillMaxWidth().clickable{streamExpanded=!streamExpanded}.padding(vertical=8.dp))
  Text("FEED STATUS / ${pulse.errors.size} errors",fontSize=12.sp,color=yellow,modifier=Modifier.fillMaxWidth().clickable{page="diagnostics"}.padding(8.dp))
- (pulse.entries.filter{it.category=="Weather alert"}.take(1)+(if(privateMode) emptyList() else NoticeStream.entries.take(1))+pulse.entries.filter{it.category!="Weather alert"}.take(2)).forEach { entry -> Text("${entry.category.uppercase()} / ${entry.title}",fontSize=12.sp,maxLines=2,modifier=Modifier.fillMaxWidth().clickable{page=if(entry.category=="Notification") "comms" else "feeds"}) }
+ if(streamExpanded) (pulse.entries.filter{it.category=="Weather alert"}.take(1)+(if(privateMode) emptyList() else NoticeStream.entries.take(1))+pulse.entries.filter{it.category!="Weather alert"}.take(2)).forEach { entry -> Text("${entry.category.uppercase()} / ${entry.title}",fontSize=12.sp,maxLines=2,modifier=Modifier.fillMaxWidth().clickable{page=if(entry.category=="Notification") "comms" else "feeds"}) }
  }
- Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){ listOf("INDEX" to "apps","SIGNAL" to "comms","CORE" to "system","SCOUT" to "scout").forEach{(label,dest)->Module(label,Modifier.weight(1f)){page=dest}} }
- Module("›_  Search applications",Modifier.fillMaxWidth()){query="";autoFocus=true;page="apps"}
- Text("BUILD 0.5.3 / SYNAPSE",color=Cyan,fontSize=10.sp)
+ QuickLink(ctx,apps)
+ Text("›_  Search applications",color=Cyan,fontSize=12.sp,modifier=Modifier.fillMaxWidth().clickable{query="";autoFocus=true;page="apps"}.padding(12.dp))
  } else Column(Modifier.fillMaxSize().padding(16.dp)) {
- TextButton(onClick={goHome()}) { Text("‹ HOME") }; Text(when(page){"apps"->"APPLICATION GATEWAY";"system"->"DEVICE CORE";else->page.uppercase()},color=Cyan,fontSize=23.sp)
+ Text(when(page){"apps"->"APPLICATION GATEWAY";"system"->"DEVICE CORE";else->page.uppercase()},color=Cyan,fontSize=23.sp)
  if(page=="diagnostics") { Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { Text(pulse.status); pulse.errors.forEach{Text(it,modifier=Modifier.padding(8.dp),fontSize=12.sp)}; TextButton(onClick={pulse.request()}){Text("Retry sources")}; TextButton(onClick={page="sources"}){Text("Manage sources")} } } else if(page=="scout") { ScoutPanel(ctx,apps.map{it.label to it.intent},syn,{page=it},{query=it;autoFocus=true;page="apps"},"Battery $battery% / RAM $memory%") } else if(page=="telemetry") { HistoryPanel(syn) } else if(page=="synapse") { SynapsePanel(syn,ctx,{page=it},{query=it;autoFocus=true;page="apps"},"Battery $battery% / RAM $memory% / RX $rate / TX $tx KB/s") } else if(page=="nexus") { NexusPanel(ctx) } else if(page in listOf("feeds","comms","timeline","sources")) { Column(Modifier.weight(1f)){ Row(Modifier.horizontalScroll(rememberScrollState())){ listOf("comms" to "Notices","feeds" to "News / weather","timeline" to "Timeline","sources" to "Sources").forEach{(dest,label)->TextButton(onClick={page=dest}){Text(label)} } }; PulsePanel(pulse,page,ctx,privateMode) } } else if(page=="apps") { val requester=remember { FocusRequester() }; OutlinedTextField(query,{query=it},label={Text("Search applications")},modifier=Modifier.fillMaxWidth().focusRequester(requester),singleLine=true); LaunchedEffect(Unit) { if(autoFocus) { requester.requestFocus(); keyboard?.show(); autoFocus=false } };  IndexPanel(ctx,apps.map{IndexedApp(it.label,it.intent,it.icon)},query){ app -> runCatching{ctx.startActivity(app.intent);goHome()}.onFailure{Toast.makeText(ctx,"Unable to launch application",Toast.LENGTH_SHORT).show()} } } else { Text("Battery: $battery%\nMemory used: $memory%\nStorage used: $storage%\nBattery temperature: $temp\nCharging: $charging\nReceive rate: ${rate.toInt()} KB/s\nUptime: ${uptime/60}h ${uptime%60}m",modifier=Modifier.padding(vertical=20.dp)); Row(verticalAlignment=Alignment.CenterVertically) { Text("Core motion",modifier=Modifier.weight(1f)); Switch(motion,{motion=it;prefs.edit().putBoolean("motion",it).apply()}) }; if(ctx.packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName==ctx.packageName) Text("HOME ROLE ACTIVE",color=accent) else OutlinedButton(onClick={ctx.startActivity(Intent(Settings.ACTION_HOME_SETTINGS))}) { Text("Choose default launcher") }; TextButton(onClick={page="telemetry"}){Text("Historical telemetry")}; TextButton(onClick={page="synapse"}){Text("Profiles and automation")}; Text("Pulse: $pulseDiagnostic",fontSize=11.sp); Row(Modifier.horizontalScroll(rememberScrollState())){listOf("Performance","Adaptive","Efficiency","Ultra Saver").forEach{mode->TextButton(onClick={eco=mode;prefs.edit().putString("eco",mode).apply()}){Text(if(eco==mode) "[$mode]" else mode)}}}; TextButton(onClick={goHome(); preview++}){Text("Preview Neural Pulse")}; TextButton(onClick={page="nexus"}){Text("Advanced system access / Shizuku")} }
+ }
+ }
+ Row(Modifier.fillMaxWidth().padding(top=6.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) { listOf("HOME" to "home","INDEX" to "apps","SIGNAL" to "comms","SCOUT" to "scout").forEach{(label,dest)->Module(label,Modifier.weight(1f)){if(dest=="home")goHome() else {keyboard?.hide();focusManager.clearFocus();query="";page=dest}}} }
+ }
+ if(page=="home" && pulseRunning && motion && !saver && eco!="Ultra Saver") Canvas(Modifier.matchParentSize()) {
+ val origin=coreCenter ?: return@Canvas
+ val p=pulseProgress.floatValue
+ val reach=kotlin.math.hypot(size.width.toDouble(),size.height.toDouble()).toFloat()
+ for(i in 0..2){val phase=p*1.65f-i*.20f;if(phase in 0f..1f){val radius=coreRadius+phase*reach;drawCircle(accent.copy(alpha=(1f-phase)*.65f),radius,origin,style=Stroke(2.dp.toPx()))}}
  }
  }
  }
@@ -156,3 +160,24 @@ private data class AppEntry(val label:String,val intent:Intent,val icon:android.
 
 @Composable private fun Metric(label:String,value:String,fraction:Float,color:Color,modifier:Modifier=Modifier) { Column(modifier.border(1.dp,color.copy(alpha=.35f),CutCornerShape(5.dp)).padding(7.dp)) { Text(label,color=color,fontSize=9.sp); Text(value,fontSize=19.sp,fontFamily=FontFamily.Monospace); Box(Modifier.fillMaxWidth().height(4.dp).background(color.copy(alpha=.15f))) { Box(Modifier.fillMaxWidth(fraction.coerceIn(0f,1f)).fillMaxHeight().background(color)) } } }
 @Composable private fun Module(label:String,modifier:Modifier=Modifier,action:()->Unit) { Surface(onClick=action,modifier=modifier.height(48.dp),shape=CutCornerShape(9.dp),color=Cyan.copy(alpha=.09f),border=BorderStroke(1.dp,Cyan.copy(alpha=.6f))) { Box(contentAlignment=Alignment.Center) { Text(label,color=Cyan,fontSize=12.sp) } } }
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable private fun QuickLink(ctx:Context,apps:List<AppEntry>){
+ val prefs=remember{ctx.getSharedPreferences("quicklink",0)}
+ fun id(a:AppEntry)=a.intent.component?.flattenToString().orEmpty()
+ var pins by remember{mutableStateOf(prefs.getString("pins",null)?.split("|")?.filter{it.isNotBlank()})}
+ fun save(next:List<String>){pins=next;prefs.edit().putString("pins",next.joinToString("|")).apply()}
+ LaunchedEffect(apps){if(pins==null && apps.isNotEmpty()){
+ val defaults=listOf(Intent(Intent.ACTION_DIAL),Intent(Intent.ACTION_SENDTO,android.net.Uri.parse("smsto:")),Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://example.com")),Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA))
+ save(defaults.mapNotNull{intent->val pkg=ctx.packageManager.resolveActivity(intent,android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName;apps.firstOrNull{it.intent.component?.packageName==pkg}?.let{ id(it) }}.distinct())
+ }}
+ var adding by remember{mutableStateOf(false)};var edit by remember{mutableStateOf<AppEntry?>(null)};var search by remember{mutableStateOf("")}
+ val current=pins.orEmpty()
+ Text("02 / QUICKLINK",color=Cyan,fontSize=10.sp)
+ Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically){
+ current.mapNotNull{key->apps.firstOrNull{id(it)==key}}.forEach{a->Column(Modifier.width(60.dp).combinedClickable(onClick={runCatching{ctx.startActivity(a.intent)}.onFailure{Toast.makeText(ctx,"Unable to launch",Toast.LENGTH_SHORT).show()}},onLongClick={edit=a}).padding(4.dp),horizontalAlignment=Alignment.CenterHorizontally){androidx.compose.ui.viewinterop.AndroidView(factory={android.widget.ImageView(it)},update={it.setImageDrawable(a.icon)},modifier=Modifier.size(36.dp));Text(a.label,fontSize=10.sp,maxLines=1)}}
+ Text("+",color=Cyan,fontSize=24.sp,modifier=Modifier.size(48.dp).clickable{search="";adding=true}.padding(10.dp))
+ }
+ if(adding) AlertDialog(onDismissRequest={adding=false},title={Text("Pin application")},text={Column{OutlinedTextField(search,{search=it},singleLine=true,label={Text("Search")});LazyColumn(Modifier.heightIn(max=300.dp)){items(apps.filter{id(it) !in current && it.label.contains(search,true)}){a->Text(a.label,modifier=Modifier.fillMaxWidth().clickable{save(current+id(a));adding=false}.padding(12.dp))}}}},confirmButton={TextButton(onClick={adding=false}){Text("Cancel")}})
+ edit?.let{a->AlertDialog(onDismissRequest={edit=null},title={Text(a.label)},text={Column{TextButton(onClick={save(current.filter{it!=id(a)});edit=null}){Text("Remove")};TextButton(onClick={val next=current.toMutableList();val i=next.indexOf(id(a));if(i>0){next.removeAt(i);next.add(i-1,id(a));save(next)};edit=null}){Text("Move left")};TextButton(onClick={val next=current.toMutableList();val i=next.indexOf(id(a));if(i>=0 && i<next.lastIndex){next.removeAt(i);next.add(i+1,id(a));save(next)};edit=null}){Text("Move right")}}},confirmButton={TextButton(onClick={edit=null}){Text("Done")}})}
+}
