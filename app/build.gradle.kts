@@ -2,7 +2,7 @@ plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id(
 android {
  namespace = "com.symtell.nex"
  compileSdk = 35
- defaultConfig { applicationId = "com.symtell.nex"; minSdk = 26; targetSdk = 35; versionCode = 5; versionName = "0.3.0" }
+ defaultConfig { applicationId = "com.symtell.nex"; minSdk = 26; targetSdk = 35; versionCode = 6; versionName = "0.4.0" }
  signingConfigs { create("release") { storeFile = file(System.getenv("NEX_KEYSTORE_PATH") ?: "unused.jks"); storePassword = System.getenv("NEX_STORE_PASSWORD"); keyAlias = System.getenv("NEX_KEY_ALIAS"); keyPassword = System.getenv("NEX_KEY_PASSWORD") } }
  buildTypes { getByName("release") { signingConfig = signingConfigs.getByName("release") } }
  buildFeatures { compose = true }
@@ -10,6 +10,8 @@ android {
  kotlinOptions { jvmTarget = "17" }
 }
 dependencies {
+ implementation("dev.rikka.shizuku:api:13.1.5")
+ implementation("dev.rikka.shizuku:provider:13.1.5")
  implementation("androidx.activity:activity-compose:1.10.1")
  implementation(platform("androidx.compose:compose-bom:2025.02.00"))
  implementation("androidx.compose.material3:material3")

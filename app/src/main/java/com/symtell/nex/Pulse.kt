@@ -53,7 +53,7 @@ private fun fetch(address:String):String {
  require(address.startsWith("https://"))
  val c=URL(address).openConnection() as HttpURLConnection
  c.connectTimeout=7000;c.readTimeout=7000;c.setRequestProperty("User-Agent","NEX-OS/0.3.0 (personal Android launcher)");c.setRequestProperty("Accept","application/rss+xml, application/atom+xml, application/json, */*")
- try { require(c.responseCode in 200..299); return c.inputStream.bufferedReader().use { r -> val b=CharArray(8192); val out=StringBuilder(); while(out.length<1500000){val n=r.read(b);if(n<0)break;out.append(b,0,n)};out.toString() } } finally {c.disconnect()}
+ try { require(c.responseCode in 200..299){"HTTP ${c.responseCode}"}; return c.inputStream.bufferedReader().use { r -> val b=CharArray(8192); val out=StringBuilder(); while(out.length<1500000){val n=r.read(b);if(n<0)break;out.append(b,0,n)};out.toString() } } finally {c.disconnect()}
 }
 private fun parse(source:FeedSource,xml:String):List<PulseItem>{
  val p=Xml.newPullParser();p.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES,true);p.setInput(xml.reader());val out=mutableListOf<PulseItem>();var inside=false;var title="";var link="";var field="";var depth=0
@@ -69,6 +69,7 @@ internal class PulseState(private val ctx:Context){
  var entries by mutableStateOf(runCatching { val a=JSONArray(prefs.getString("cache","[]"));(0 until a.length()).map { val o=a.getJSONObject(it);PulseItem(o.getString("category"),o.getString("title"),o.optString("link"),o.optString("detail"),o.optLong("time")) } }.getOrDefault(emptyList()));private set
  var latitude by mutableStateOf(prefs.getString("lat","28.55")!!);private set
  var longitude by mutableStateOf(prefs.getString("lon","-82.39")!!);private set
+ var errors by mutableStateOf(emptyList<String>());private set
  var status by mutableStateOf("Cached information / awaiting refresh");private set
  var refresh by mutableIntStateOf(0);private set
  var weather by mutableStateOf(prefs.getString("weather","Weather unavailable")!!);private set
@@ -76,11 +77,11 @@ internal class PulseState(private val ctx:Context){
  fun setLocation(lat:String,lon:String){if(lat.toDoubleOrNull()?.let{it in -90.0..90.0}==true&&lon.toDoubleOrNull()?.let{it in -180.0..180.0}==true){latitude=lat;longitude=lon;prefs.edit().putString("lat",lat).putString("lon",lon).apply();request()}}
  fun changeSources(list:List<FeedSource>){sources=list;prefs.edit().putString("sources",JSONArray(list.map{JSONObject().put("category",it.category).put("url",it.url)}).toString()).apply();request()}
  suspend fun update(){status="Refreshing…";val snapshot=sources;val lat=latitude;val lon=longitude;val old=entries
- val result=withContext(Dispatchers.IO){val output=mutableListOf<PulseItem>();var failures=0;for(s in snapshot){try{output+=parse(s,fetch(s.url))}catch(e:Exception){failures++;output+=old.filter{it.category==s.category}}};var w:String?=null
- try{val j=JSONObject(fetch("https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current=temperature_2m,weather_code&temperature_unit=fahrenheit&daily=temperature_2m_max,temperature_2m_min&timezone=auto"));val c=j.getJSONObject("current");val d=j.getJSONObject("daily");w="${c.getDouble("temperature_2m").toInt()}°F / High ${d.getJSONArray("temperature_2m_max").getDouble(0).toInt()}° / Low ${d.getJSONArray("temperature_2m_min").getDouble(0).toInt()}°"}catch(e:Exception){failures++}
- try{val a=JSONObject(fetch("https://api.weather.gov/alerts/active?point=$lat,$lon")).getJSONArray("features");for(i in 0 until minOf(a.length(),20)){val p=a.getJSONObject(i).getJSONObject("properties");output.add(0,PulseItem("Weather alert",p.optString("headline",p.optString("event")),detail=p.optString("description")))}}catch(e:Exception){failures++;output+=old.filter{it.category=="Weather alert"}}
+ val result=withContext(Dispatchers.IO){val output=mutableListOf<PulseItem>();val failures=mutableListOf<String>();for(s in snapshot){try{output+=parse(s,fetch(s.url))}catch(e:Exception){failures.add("${s.category}: ${s.url} / ${e.message ?: e.javaClass.simpleName}");output+=old.filter{it.category==s.category}}};var w:String?=null
+ try{val j=JSONObject(fetch("https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current=temperature_2m,weather_code&temperature_unit=fahrenheit&daily=temperature_2m_max,temperature_2m_min&timezone=auto"));val c=j.getJSONObject("current");val d=j.getJSONObject("daily");w="${c.getDouble("temperature_2m").toInt()}°F / High ${d.getJSONArray("temperature_2m_max").getDouble(0).toInt()}° / Low ${d.getJSONArray("temperature_2m_min").getDouble(0).toInt()}°"}catch(e:Exception){failures.add("Weather forecast: ${e.message ?: e.javaClass.simpleName}")}
+ try{val a=JSONObject(fetch("https://api.weather.gov/alerts/active?point=$lat,$lon")).getJSONArray("features");for(i in 0 until minOf(a.length(),20)){val p=a.getJSONObject(i).getJSONObject("properties");output.add(0,PulseItem("Weather alert",p.optString("headline",p.optString("event")),detail=p.optString("description")))}}catch(e:Exception){failures.add("NWS alerts: ${e.message ?: e.javaClass.simpleName}");output+=old.filter{it.category=="Weather alert"}}
  Triple(output.distinctBy{it.category+it.title}.take(120),w,failures)}
- entries=result.first;result.second?.let{weather=it};status=if(result.third==0)"Updated / all requests succeeded" else "${result.third} requests failed / cached data may be shown";prefs.edit().putString("weather",weather).putString("cache",JSONArray(entries.map{JSONObject().put("category",it.category).put("title",it.title).put("link",it.link).put("detail",it.detail).put("time",it.time)}).toString()).apply()
+ entries=result.first;result.second?.let{weather=it};errors=result.third;status=if(result.third.isEmpty())"Updated / all requests succeeded" else "${result.third.size} requests failed / cached data may be shown";prefs.edit().putString("weather",weather).putString("cache",JSONArray(entries.map{JSONObject().put("category",it.category).put("title",it.title).put("link",it.link).put("detail",it.detail).put("time",it.time)}).toString()).apply()
  }
 }
 @Composable internal fun PulsePanel(state:PulseState,page:String,ctx:Context){
@@ -89,6 +90,6 @@ internal class PulseState(private val ctx:Context){
  if(page=="comms"){Text("Notification titles are kept in memory only. Android may restrict sensitive content.",fontSize=12.sp);TextButton(onClick={ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))}){Text("Manage notification access")}}
  val list=if(page=="comms") NoticeStream.entries.toList() else if(page=="timeline") (NoticeStream.entries.toList()+state.entries).sortedByDescending{it.time} else state.entries
  if(selected!=null){val item=selected!!;TextButton(onClick={selected=null}){Text("‹ Updates")};Text(item.title,color=accent,fontSize=20.sp);Text(item.detail.ifBlank{"Open the source for the full article."});if(item.link.startsWith("https://")||item.link.startsWith("http://"))Button(onClick={runCatching{ctx.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(item.link)))}}){Text("Open source")};return}
- if(page!="comms"){Text(state.weather,color=accent);Text(state.status,fontSize=11.sp);TextButton(onClick={state.request()}){Text("Refresh")};Row(Modifier.horizontalScroll(rememberScrollState())){(listOf("All")+list.map{it.category}.distinct()).forEach{c->TextButton(onClick={filter=c}){Text(c,color=if(filter==c)accent else Color.LightGray)}}}}
+ if(page!="comms"){Text(state.weather,color=accent);Text(state.status,fontSize=11.sp);state.errors.forEach{Text(it,fontSize=10.sp,color=Color(0xFFFFAA66))};TextButton(onClick={state.request()}){Text("Refresh")};Row(Modifier.horizontalScroll(rememberScrollState())){(listOf("All")+list.map{it.category}.distinct()).forEach{c->TextButton(onClick={filter=c}){Text(c,color=if(filter==c)accent else Color.LightGray)}}}}
  LazyColumn {items(list.filter{filter=="All"||it.category==filter}){item->Column(Modifier.fillMaxWidth().clickable{selected=item}.padding(10.dp)){Text(item.category,color=accent,fontSize=10.sp);Text(item.title,fontSize=14.sp)};HorizontalDivider()};if(list.isEmpty())item{Text("No updates available yet.")}}
 }
