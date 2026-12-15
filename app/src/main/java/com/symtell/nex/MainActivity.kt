@@ -1,6 +1,10 @@
 package com.symtell.nex
 
 import android.app.ActivityManager
+import android.content.IntentFilter
+import android.net.TrafficStats
+import android.os.SystemClock
+import android.os.PowerManager
 import android.content.Intent
 import android.content.Context
 import android.os.BatteryManager
@@ -14,6 +18,11 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -48,34 +57,46 @@ private data class AppEntry(val label:String,val intent:Intent)
  var page by remember { mutableStateOf("home") }; var query by remember { mutableStateOf("") }
  var clock by remember { mutableStateOf("") }; var battery by remember { mutableIntStateOf(-1) }; var memory by remember { mutableIntStateOf(0) }; var storage by remember { mutableIntStateOf(0) }
  var apps by remember { mutableStateOf(emptyList<AppEntry>()) }
- var motion by remember { mutableStateOf(true) }
+ val prefs=remember { ctx.getSharedPreferences("nex",0) }
+ var motion by remember { mutableStateOf(prefs.getBoolean("motion",true)) }
+ var temp by remember { mutableStateOf("N/A") }; var charging by remember { mutableStateOf(false) }; var rate by remember { mutableStateOf(0f) }; var uptime by remember { mutableStateOf(0L) }; var saver by remember { mutableStateOf(false) }
+ val activeMotion=motion && !saver && battery>20
+ val yellow=Color(0xFFE9FF55)
+ var lastBytes by remember { mutableLongStateOf(-1L) }; var lastTime by remember { mutableLongStateOf(0L) }
+ val transition=rememberInfiniteTransition(label="environment")
+ val angle by transition.animateFloat(0f,360f,infiniteRepeatable(tween(12000,easing=LinearEasing)),label="orbit")
  LaunchedEffect(page) { if(page=="apps") { val pm=ctx.packageManager; apps=pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0).filter { it.activityInfo.packageName!=ctx.packageName }.map { AppEntry(it.loadLabel(pm).toString(),Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClassName(it.activityInfo.packageName,it.activityInfo.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.sortedBy { it.label.lowercase() } } }
- LaunchedEffect(Unit) { while(true) { clock=SimpleDateFormat("HH:mm",Locale.getDefault()).format(Date()); battery=ctx.getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY); val info=ActivityManager.MemoryInfo(); ctx.getSystemService(ActivityManager::class.java).getMemoryInfo(info); memory=if(info.totalMem>0) ((1-info.availMem.toDouble()/info.totalMem)*100).toInt() else 0; val fs=StatFs(Environment.getDataDirectory().path); storage=((1-fs.availableBytes.toDouble()/fs.totalBytes)*100).toInt(); delay(3000) } }
+ LaunchedEffect(Unit) { while(true) { clock=SimpleDateFormat("HH:mm",Locale.getDefault()).format(Date()); battery=ctx.getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY); val info=ActivityManager.MemoryInfo(); ctx.getSystemService(ActivityManager::class.java).getMemoryInfo(info); memory=if(info.totalMem>0) ((1-info.availMem.toDouble()/info.totalMem)*100).toInt() else 0; val fs=StatFs(Environment.getDataDirectory().path); storage=((1-fs.availableBytes.toDouble()/fs.totalBytes)*100).toInt(); val b=ctx.registerReceiver(null,IntentFilter(Intent.ACTION_BATTERY_CHANGED)); temp=b?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE,Int.MIN_VALUE)?.takeIf { it!=Int.MIN_VALUE }?.let { "${it/10f}°C" } ?: "N/A"; charging=(b?.getIntExtra(BatteryManager.EXTRA_PLUGGED,0) ?: 0)>0; uptime=SystemClock.elapsedRealtime()/60000; saver=ctx.getSystemService(PowerManager::class.java).isPowerSaveMode; val now=SystemClock.elapsedRealtime(); val bytes=TrafficStats.getTotalRxBytes(); rate=if(bytes>=0 && lastBytes>=0 && now>lastTime) ((bytes-lastBytes).coerceAtLeast(0)*1000f/(now-lastTime)/1024) else 0f; lastBytes=bytes; lastTime=now; delay(2000) } }
  BackHandler(page!="home") { page="home" }
  Surface(color=Dark,modifier=Modifier.fillMaxSize()) {
  Box(Modifier.fillMaxSize().safeDrawingPadding()) {
- Canvas(Modifier.fillMaxSize()) { for(i in 0..12) { val x=size.width*i/12; drawLine(Cyan.copy(alpha=.07f),Offset(x,0f),Offset(size.width/2+(x-size.width/2)*.5f,size.height*.45f)); drawLine(Cyan.copy(alpha=.07f),Offset(size.width/2+(x-size.width/2)*.5f,size.height*.45f),Offset(x,size.height)) } }
- if(page=="home") Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
- Text("NEX//OS",color=Cyan,fontSize=26.sp,fontFamily=FontFamily.Monospace)
- Text("GENESIS / LOCAL DEVICE",color=Coral,fontSize=11.sp)
- Text("DEVICE ONLINE  /  LOCAL TELEMETRY  /  GENESIS",color=Cyan,fontSize=12.sp,modifier=Modifier.basicMarquee())
- Text(clock,fontSize=58.sp,fontFamily=FontFamily.Monospace)
- Text(SimpleDateFormat("EEEE / MMM dd",Locale.getDefault()).format(Date()).uppercase(),color=Cyan)
- val transition=rememberInfiniteTransition(label="core")
- val angle by transition.animateFloat(0f,360f,infiniteRepeatable(tween(18000,easing=LinearEasing)),label="orbit")
- Box(Modifier.fillMaxWidth().height(230.dp).clickable { page="system" },contentAlignment=Alignment.Center) {
- Canvas(Modifier.fillMaxSize()) { val radius=size.minDimension*.42f; drawCircle(Cyan.copy(alpha=.15f),radius,style=Stroke(1.dp.toPx())); drawArc(Cyan, -90f, battery.coerceIn(0,100)*3.6f,false,topLeft=center-Offset(radius,radius),size=androidx.compose.ui.geometry.Size(radius*2,radius*2),style=Stroke(4.dp.toPx())); rotate(if(motion) angle else 0f) { for(i in 0..11) rotate(i*30f) { drawLine(Coral,center+Offset(0f,-radius*.82f),center+Offset(0f,-radius*.9f),2.dp.toPx()) } } }
- Column(horizontalAlignment=Alignment.CenterHorizontally) { Text("DEVICE CORE",color=Cyan,fontSize=12.sp); Text(if(battery in 0..100) "$battery%" else "N/A",fontSize=44.sp); Text("POWER / TAP TO EXPAND",color=Cyan,fontSize=10.sp) }
+ Canvas(Modifier.fillMaxSize()) {
+ drawRect(Brush.radialGradient(listOf(Cyan.copy(alpha=.13f),Dark),center=Offset(size.width*.5f,size.height*.35f),radius=size.width*.8f))
+ for(i in 0..15) { val x=size.width*i/15; val mid=Offset(size.width/2+(x-size.width/2)*.55f,size.height*.36f); val path=Path().apply { moveTo(x,0f); lineTo(x,size.height*.12f); lineTo(mid.x,mid.y); lineTo(x,size.height*.66f); lineTo(x,size.height) }; drawPath(path,Cyan.copy(alpha=.13f),style=Stroke(1.dp.toPx())); if(activeMotion && rate>0.1f) { val f=(angle/360f+i*.13f)%1f; drawCircle(Cyan.copy(alpha=.7f),2.dp.toPx(),Offset(x,f*size.height)) } }
+ for(i in 0..18) { val y=size.height*i/18; drawLine(Cyan.copy(alpha=.06f),Offset(0f,y),Offset(size.width,y)) }
  }
- Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) { Text("RAM $memory%",color=Cyan); Text("STORAGE $storage%",color=Coral) }
- HorizontalDivider(color=Cyan.copy(alpha=.4f)); Text("01 / LOCAL STATUS",color=Cyan); Text("Live feeds and notifications are not connected in this build.")
- OutlinedButton(onClick={page="apps";query=""},modifier=Modifier.fillMaxWidth()) { Text("APPLICATION GATEWAY") }
- OutlinedButton(onClick={page="system"},modifier=Modifier.fillMaxWidth()) { Text("DEVICE / SETTINGS") }
- Text("BUILD 0.1.0 / GENESIS",color=Cyan,fontSize=10.sp)
+ if(page=="home") Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+ Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) { Text("NEX//OS",color=Cyan,fontSize=25.sp,fontFamily=FontFamily.Monospace); Text("NEURAL / LOCAL",color=Coral,fontSize=10.sp) }
+ Text("POWER $battery%   //   RAM $memory%   //   RX ${rate.toInt()} KB/s   //   ${if(charging) "CHARGING" else "ON BATTERY"}   //   UPTIME ${uptime/60}H ${uptime%60}M",color=yellow,fontSize=11.sp,modifier=Modifier.fillMaxWidth().background(yellow.copy(alpha=.08f)).padding(6.dp).then(if(activeMotion) Modifier.basicMarquee(iterations=Int.MAX_VALUE) else Modifier),maxLines=1)
+ Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) { Column { Text(clock,fontSize=49.sp,fontFamily=FontFamily.Monospace); Text(SimpleDateFormat("EEE / MMM dd",Locale.getDefault()).format(Date()).uppercase(),color=Cyan,fontSize=11.sp) }; Column(horizontalAlignment=Alignment.End) { Text(temp,color=yellow,fontSize=22.sp); Text("BATTERY TEMP",color=Cyan,fontSize=9.sp) } }
+ Box(Modifier.fillMaxWidth().height(210.dp).clickable { page="system" },contentAlignment=Alignment.Center) {
+ Canvas(Modifier.fillMaxSize()) { val r=size.minDimension*.45f; fun ring(rad:Float,col:Color,sweep:Float,width:Float,start:Float=-90f) { drawArc(col,start,sweep,false,topLeft=center-Offset(rad,rad),size=androidx.compose.ui.geometry.Size(rad*2,rad*2),style=Stroke(width.dp.toPx())) }; drawCircle(Cyan.copy(alpha=.08f),r); ring(r,Cyan.copy(alpha=.18f),360f,1f); ring(r*.91f,Cyan,battery.coerceIn(0,100)*3.6f,5f); ring(r*.78f,Coral,memory*3.6f,3f); ring(r*.68f,yellow,storage*3.6f,2f); rotate(if(activeMotion && charging) angle else 0f) { for(i in 0..59) rotate(i*6f) { drawLine(Cyan.copy(alpha=if(i%5==0) .8f else .25f),center+Offset(0f,-r*.96f),center+Offset(0f,-r),1.dp.toPx()) } }; if(activeMotion && charging) ring(r*.58f,Cyan,70f,2f,angle) }
+ Column(horizontalAlignment=Alignment.CenterHorizontally) { Text("DEVICE CORE",color=Cyan,fontSize=10.sp); Text(if(battery in 0..100) "$battery%" else "N/A",fontSize=40.sp); Text(if(charging) "CHARGING" else "POWER",color=yellow,fontSize=10.sp) }
+ }
+ Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) { Metric("MEMORY", "$memory%",memory/100f,Cyan,Modifier.weight(1f)); Metric("STORAGE","$storage%",storage/100f,Coral,Modifier.weight(1f)); Metric("RX KB/S",rate.toInt().toString(),(rate/1024).coerceIn(0f,1f),yellow,Modifier.weight(1f)) }
+ HorizontalDivider(color=Cyan.copy(alpha=.5f)); Text("01 / DEVICE ACTIVITY",color=Cyan,fontSize=12.sp)
+ Text("POWER     ${if(charging) "External power connected" else "Running on battery"}",fontSize=12.sp); Text("UPTIME    ${uptime/60}h ${uptime%60}m",fontSize=12.sp); Text("MOTION    ${if(activeMotion) "Active" else "Reduced"}",fontSize=12.sp)
+ Text("02 / APPLICATION GATEWAY",color=Cyan,fontSize=12.sp)
+ Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) { Module("▦  APPS",Modifier.weight(1f)){page="apps";query=""}; Module("◇  SYSTEM",Modifier.weight(1f)){page="system"} }
+ OutlinedTextField(query,{query=it;page="apps"},placeholder={Text("›_ Search applications")},modifier=Modifier.fillMaxWidth(),singleLine=true,shape=CutCornerShape(8.dp))
+ Text("BUILD 0.2.0 / NEURAL",color=Cyan,fontSize=10.sp)
  } else Column(Modifier.fillMaxSize().padding(16.dp)) {
  TextButton(onClick={page="home"}) { Text("‹ HOME") }; Text(if(page=="apps") "APPLICATION GATEWAY" else "DEVICE CORE",color=Cyan,fontSize=23.sp)
- if(page=="apps") { OutlinedTextField(query,{query=it},label={Text("Search applications")},modifier=Modifier.fillMaxWidth(),singleLine=true); LazyColumn { items(apps.filter { it.label.contains(query,true) }) { app -> Text(app.label,modifier=Modifier.fillMaxWidth().clickable { try { ctx.startActivity(app.intent) } catch(e:Exception) { Toast.makeText(ctx,"Unable to launch application",Toast.LENGTH_SHORT).show() } }.padding(16.dp)); HorizontalDivider() } } } else { Text("Battery: $battery%\nMemory used: $memory%\nStorage used: $storage%",modifier=Modifier.padding(vertical=20.dp)); Row(verticalAlignment=Alignment.CenterVertically) { Text("Core motion",modifier=Modifier.weight(1f)); Switch(motion,{motion=it}) }; OutlinedButton(onClick={ctx.startActivity(Intent(Settings.ACTION_HOME_SETTINGS))}) { Text("Choose default launcher") }; Text("Shizuku integration planned; not connected.",color=Cyan) }
+ if(page=="apps") { OutlinedTextField(query,{query=it},label={Text("Search applications")},modifier=Modifier.fillMaxWidth(),singleLine=true); LazyColumn { items(apps.filter { it.label.contains(query,true) }) { app -> Text(app.label,modifier=Modifier.fillMaxWidth().clickable { try { ctx.startActivity(app.intent) } catch(e:Exception) { Toast.makeText(ctx,"Unable to launch application",Toast.LENGTH_SHORT).show() } }.padding(16.dp)); HorizontalDivider() } } } else { Text("Battery: $battery%\nMemory used: $memory%\nStorage used: $storage%\nBattery temperature: $temp\nCharging: $charging\nReceive rate: ${rate.toInt()} KB/s\nUptime: ${uptime/60}h ${uptime%60}m",modifier=Modifier.padding(vertical=20.dp)); Row(verticalAlignment=Alignment.CenterVertically) { Text("Core motion",modifier=Modifier.weight(1f)); Switch(motion,{motion=it;prefs.edit().putBoolean("motion",it).apply()}) }; OutlinedButton(onClick={ctx.startActivity(Intent(Settings.ACTION_HOME_SETTINGS))}) { Text("Choose default launcher") }; Text("Shizuku integration planned; not connected.",color=Cyan) }
  }
  }
  }
 }
+
+@Composable private fun Metric(label:String,value:String,fraction:Float,color:Color,modifier:Modifier=Modifier) { Column(modifier.border(1.dp,color.copy(alpha=.35f),CutCornerShape(5.dp)).padding(7.dp)) { Text(label,color=color,fontSize=9.sp); Text(value,fontSize=19.sp,fontFamily=FontFamily.Monospace); Box(Modifier.fillMaxWidth().height(4.dp).background(color.copy(alpha=.15f))) { Box(Modifier.fillMaxWidth(fraction.coerceIn(0f,1f)).fillMaxHeight().background(color)) } } }
+@Composable private fun Module(label:String,modifier:Modifier=Modifier,action:()->Unit) { Surface(onClick=action,modifier=modifier.height(48.dp),shape=CutCornerShape(9.dp),color=Cyan.copy(alpha=.09f),border=BorderStroke(1.dp,Cyan.copy(alpha=.6f))) { Box(contentAlignment=Alignment.Center) { Text(label,color=Cyan,fontSize=12.sp) } } }

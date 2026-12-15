@@ -2,7 +2,9 @@ plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id(
 android {
  namespace = "com.symtell.nex"
  compileSdk = 35
- defaultConfig { applicationId = "com.symtell.nex"; minSdk = 26; targetSdk = 35; versionCode = 1; versionName = "0.1.0" }
+ defaultConfig { applicationId = "com.symtell.nex"; minSdk = 26; targetSdk = 35; versionCode = 2; versionName = "0.2.0" }
+ signingConfigs { create("release") { storeFile = file(System.getenv("NEX_KEYSTORE_PATH") ?: "unused.jks"); storePassword = System.getenv("NEX_STORE_PASSWORD"); keyAlias = System.getenv("NEX_KEY_ALIAS"); keyPassword = System.getenv("NEX_KEY_PASSWORD") } }
+ buildTypes { getByName("release") { signingConfig = signingConfigs.getByName("release") } }
  buildFeatures { compose = true }
  compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
  kotlinOptions { jvmTarget = "17" }
