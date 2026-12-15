@@ -30,15 +30,15 @@ jobs:
           printf '%s' "$NEX_KEYSTORE" | base64 --decode > "$NEX_KEYSTORE_PATH"
           chmod 600 "$NEX_KEYSTORE_PATH"
           gradle :app:assembleRelease --stacktrace
-          cp app/build/outputs/apk/release/app-release.apk NEX-OS-0.2.0.apk
+          cp app/build/outputs/apk/release/app-release.apk NEX-OS-0.2.1.apk
       - uses: actions/upload-artifact@v4
         with:
           name: NEX-OS-NEURAL
-          path: NEX-OS-0.2.0.apk
+          path: NEX-OS-0.2.1.apk
       - name: Publish release once
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ! gh release view v0.2.0 >/dev/null 2>&1; then
-            gh release create v0.2.0 NEX-OS-0.2.0.apk --target "$GITHUB_SHA" --title 'NEURAL v0.2.0' --notes 'First permanently signed NEURAL build.'
+          if ! gh release view v0.2.1 >/dev/null 2>&1; then
+            gh release create v0.2.1 NEX-OS-0.2.1.apk --target "$GITHUB_SHA" --title 'NEURAL v0.2.1' --notes 'NEURAL navigation and reduced-motion stabilization.'
           fi

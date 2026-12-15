@@ -47,14 +47,18 @@ private val Cyan = Color(0xFF42F5E6)
 private val Coral = Color(0xFFFF3868)
 private val Dark = Color(0xFF03070C)
 class MainActivity : ComponentActivity() {
- override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); setContent { MaterialTheme(colorScheme = darkColorScheme(primary=Cyan, background=Dark, surface=Dark)) { NexHome() } } }
+ private var homeRequest by mutableIntStateOf(0)
+ override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); if(intent.action == Intent.ACTION_MAIN) homeRequest++ }
+ override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); setContent { MaterialTheme(colorScheme = darkColorScheme(primary=Cyan, background=Dark, surface=Dark)) { NexHome(homeRequest) } } }
 }
 private data class AppEntry(val label:String,val intent:Intent)
 @OptIn(ExperimentalFoundationApi::class)
 @Suppress("DEPRECATION")
-@Composable private fun NexHome() {
+@Composable private fun NexHome(homeRequest: Int) {
  val ctx=LocalContext.current
  var page by remember { mutableStateOf("home") }; var query by remember { mutableStateOf("") }
+ fun goHome() { query=""; page="home" }
+ LaunchedEffect(homeRequest) { goHome() }
  var clock by remember { mutableStateOf("") }; var battery by remember { mutableIntStateOf(-1) }; var memory by remember { mutableIntStateOf(0) }; var storage by remember { mutableIntStateOf(0) }
  var apps by remember { mutableStateOf(emptyList<AppEntry>()) }
  val prefs=remember { ctx.getSharedPreferences("nex",0) }
@@ -63,11 +67,14 @@ private data class AppEntry(val label:String,val intent:Intent)
  val activeMotion=motion && !saver && battery>20
  val yellow=Color(0xFFE9FF55)
  var lastBytes by remember { mutableLongStateOf(-1L) }; var lastTime by remember { mutableLongStateOf(0L) }
+ val angle = if(activeMotion) {
  val transition=rememberInfiniteTransition(label="environment")
- val angle by transition.animateFloat(0f,360f,infiniteRepeatable(tween(12000,easing=LinearEasing)),label="orbit")
+ val animated by transition.animateFloat(0f,360f,infiniteRepeatable(tween(12000,easing=LinearEasing)),label="orbit")
+ animated
+ } else 0f
  LaunchedEffect(page) { if(page=="apps") { val pm=ctx.packageManager; apps=pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0).filter { it.activityInfo.packageName!=ctx.packageName }.map { AppEntry(it.loadLabel(pm).toString(),Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClassName(it.activityInfo.packageName,it.activityInfo.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.sortedBy { it.label.lowercase() } } }
  LaunchedEffect(Unit) { while(true) { clock=SimpleDateFormat("HH:mm",Locale.getDefault()).format(Date()); battery=ctx.getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY); val info=ActivityManager.MemoryInfo(); ctx.getSystemService(ActivityManager::class.java).getMemoryInfo(info); memory=if(info.totalMem>0) ((1-info.availMem.toDouble()/info.totalMem)*100).toInt() else 0; val fs=StatFs(Environment.getDataDirectory().path); storage=((1-fs.availableBytes.toDouble()/fs.totalBytes)*100).toInt(); val b=ctx.registerReceiver(null,IntentFilter(Intent.ACTION_BATTERY_CHANGED)); temp=b?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE,Int.MIN_VALUE)?.takeIf { it!=Int.MIN_VALUE }?.let { "${it/10f}°C" } ?: "N/A"; charging=(b?.getIntExtra(BatteryManager.EXTRA_PLUGGED,0) ?: 0)>0; uptime=SystemClock.elapsedRealtime()/60000; saver=ctx.getSystemService(PowerManager::class.java).isPowerSaveMode; val now=SystemClock.elapsedRealtime(); val bytes=TrafficStats.getTotalRxBytes(); rate=if(bytes>=0 && lastBytes>=0 && now>lastTime) ((bytes-lastBytes).coerceAtLeast(0)*1000f/(now-lastTime)/1024) else 0f; lastBytes=bytes; lastTime=now; delay(2000) } }
- BackHandler(page!="home") { page="home" }
+ BackHandler { goHome() }
  Surface(color=Dark,modifier=Modifier.fillMaxSize()) {
  Box(Modifier.fillMaxSize().safeDrawingPadding()) {
  Canvas(Modifier.fillMaxSize()) {
@@ -89,10 +96,10 @@ private data class AppEntry(val label:String,val intent:Intent)
  Text("02 / APPLICATION GATEWAY",color=Cyan,fontSize=12.sp)
  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) { Module("▦  APPS",Modifier.weight(1f)){page="apps";query=""}; Module("◇  SYSTEM",Modifier.weight(1f)){page="system"} }
  OutlinedTextField(query,{query=it;page="apps"},placeholder={Text("›_ Search applications")},modifier=Modifier.fillMaxWidth(),singleLine=true,shape=CutCornerShape(8.dp))
- Text("BUILD 0.2.0 / NEURAL",color=Cyan,fontSize=10.sp)
+ Text("BUILD 0.2.1 / NEURAL",color=Cyan,fontSize=10.sp)
  } else Column(Modifier.fillMaxSize().padding(16.dp)) {
- TextButton(onClick={page="home"}) { Text("‹ HOME") }; Text(if(page=="apps") "APPLICATION GATEWAY" else "DEVICE CORE",color=Cyan,fontSize=23.sp)
- if(page=="apps") { OutlinedTextField(query,{query=it},label={Text("Search applications")},modifier=Modifier.fillMaxWidth(),singleLine=true); LazyColumn { items(apps.filter { it.label.contains(query,true) }) { app -> Text(app.label,modifier=Modifier.fillMaxWidth().clickable { try { ctx.startActivity(app.intent) } catch(e:Exception) { Toast.makeText(ctx,"Unable to launch application",Toast.LENGTH_SHORT).show() } }.padding(16.dp)); HorizontalDivider() } } } else { Text("Battery: $battery%\nMemory used: $memory%\nStorage used: $storage%\nBattery temperature: $temp\nCharging: $charging\nReceive rate: ${rate.toInt()} KB/s\nUptime: ${uptime/60}h ${uptime%60}m",modifier=Modifier.padding(vertical=20.dp)); Row(verticalAlignment=Alignment.CenterVertically) { Text("Core motion",modifier=Modifier.weight(1f)); Switch(motion,{motion=it;prefs.edit().putBoolean("motion",it).apply()}) }; OutlinedButton(onClick={ctx.startActivity(Intent(Settings.ACTION_HOME_SETTINGS))}) { Text("Choose default launcher") }; Text("Shizuku integration planned; not connected.",color=Cyan) }
+ TextButton(onClick={goHome()}) { Text("‹ HOME") }; Text(if(page=="apps") "APPLICATION GATEWAY" else "DEVICE CORE",color=Cyan,fontSize=23.sp)
+ if(page=="apps") { OutlinedTextField(query,{query=it},label={Text("Search applications")},modifier=Modifier.fillMaxWidth(),singleLine=true); LazyColumn { items(apps.filter { it.label.contains(query,true) }) { app -> Text(app.label,modifier=Modifier.fillMaxWidth().clickable { try { ctx.startActivity(app.intent); goHome() } catch(e:Exception) { Toast.makeText(ctx,"Unable to launch application",Toast.LENGTH_SHORT).show() } }.padding(16.dp)); HorizontalDivider() } } } else { Text("Battery: $battery%\nMemory used: $memory%\nStorage used: $storage%\nBattery temperature: $temp\nCharging: $charging\nReceive rate: ${rate.toInt()} KB/s\nUptime: ${uptime/60}h ${uptime%60}m",modifier=Modifier.padding(vertical=20.dp)); Row(verticalAlignment=Alignment.CenterVertically) { Text("Core motion",modifier=Modifier.weight(1f)); Switch(motion,{motion=it;prefs.edit().putBoolean("motion",it).apply()}) }; OutlinedButton(onClick={ctx.startActivity(Intent(Settings.ACTION_HOME_SETTINGS))}) { Text("Choose default launcher") }; Text("Shizuku integration planned; not connected.",color=Cyan) }
  }
  }
  }
