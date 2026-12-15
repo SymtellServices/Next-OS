@@ -51,17 +51,17 @@ private val Cyan = Color(0xFF42F5E6)
 private val Coral = Color(0xFFFF3868)
 private val Dark = Color(0xFF03070C)
 class MainActivity : ComponentActivity() {
- private var visible by mutableStateOf(false)
- override fun onStart(){super.onStart();visible=true}
- override fun onStop(){visible=false;super.onStop()}
+ private var launcherVisible by mutableStateOf(false)
+ override fun onStart(){super.onStart();launcherVisible=true}
+ override fun onStop(){launcherVisible=false;super.onStop()}
  private var homeRequest by mutableIntStateOf(0)
  override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); if(intent.action == Intent.ACTION_MAIN) homeRequest++ }
- override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); setContent { MaterialTheme(colorScheme = darkColorScheme(primary=Cyan, background=Dark, surface=Dark)) { NexHome(homeRequest,visible) } } }
+ override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); setContent { MaterialTheme(colorScheme = darkColorScheme(primary=Cyan, background=Dark, surface=Dark)) { NexHome(homeRequest,launcherVisible) } } }
 }
 private data class AppEntry(val label:String,val intent:Intent,val icon:android.graphics.drawable.Drawable)
 @OptIn(ExperimentalFoundationApi::class)
 @Suppress("DEPRECATION")
-@Composable private fun NexHome(homeRequest: Int, visible:Boolean) {
+@Composable private fun NexHome(homeRequest: Int, launcherVisible:Boolean) {
  val ctx=LocalContext.current
  val pulse=remember { PulseState(ctx.applicationContext) }
  LaunchedEffect(pulse.refresh) { while(true) { pulse.update(); delay(15*60*1000L) } }
@@ -79,7 +79,7 @@ private data class AppEntry(val label:String,val intent:Intent,val icon:android.
  val syn=remember { SynapseState(ctx.applicationContext) }
  val accent=profileColor(syn.profile)
  val privateMode=syn.profile=="Privacy"
- val activeMotion=visible && motion && !saver && battery>20 && syn.profile !in listOf("Night","Privacy","Low power")
+ val activeMotion=launcherVisible && motion && !saver && battery>20 && syn.profile !in listOf("Night","Privacy","Low power")
  var tx by remember { mutableStateOf(0f) }; var lastTx by remember { mutableLongStateOf(-1L) }
  var touch by remember { mutableStateOf<Offset?>(null) }
  var pulseStart by remember { mutableLongStateOf(0L) }; var pulseProgress by remember { mutableStateOf(1f) }
@@ -93,7 +93,7 @@ private data class AppEntry(val label:String,val intent:Intent,val icon:android.
  animated
  } else 0f
  LaunchedEffect(page) { if(page=="apps") { val pm=ctx.packageManager; apps=pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0).filter { it.activityInfo.packageName!=ctx.packageName }.map { AppEntry(it.loadLabel(pm).toString(),Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClassName(it.activityInfo.packageName,it.activityInfo.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),it.loadIcon(pm)) }.sortedBy { it.label.lowercase() } } }
- LaunchedEffect(visible) { if(!visible)return@LaunchedEffect; while(true) { clock=SimpleDateFormat("HH:mm",Locale.getDefault()).format(Date()); battery=ctx.getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY); val info=ActivityManager.MemoryInfo(); ctx.getSystemService(ActivityManager::class.java).getMemoryInfo(info); memory=if(info.totalMem>0) ((1-info.availMem.toDouble()/info.totalMem)*100).toInt() else 0; val fs=StatFs(Environment.getDataDirectory().path); storage=((1-fs.availableBytes.toDouble()/fs.totalBytes)*100).toInt(); val b=ctx.registerReceiver(null,IntentFilter(Intent.ACTION_BATTERY_CHANGED)); temp=b?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE,Int.MIN_VALUE)?.takeIf { it!=Int.MIN_VALUE }?.let { "${it/10f}°C" } ?: "N/A"; charging=(b?.getIntExtra(BatteryManager.EXTRA_PLUGGED,0) ?: 0)>0; uptime=SystemClock.elapsedRealtime()/60000; saver=ctx.getSystemService(PowerManager::class.java).isPowerSaveMode; val now=SystemClock.elapsedRealtime(); val bytes=TrafficStats.getTotalRxBytes(); rate=if(bytes>=0 && lastBytes>=0 && now>lastTime) ((bytes-lastBytes).coerceAtLeast(0)*1000f/(now-lastTime)/1024) else 0f; val sent=TrafficStats.getTotalTxBytes();tx=if(sent>=0&&lastTx>=0&&now>lastTime)((sent-lastTx).coerceAtLeast(0)*1000f/(now-lastTime)/1024) else 0f;lastTx=sent;lastBytes=bytes; lastTime=now; val cm=ctx.getSystemService(android.net.ConnectivityManager::class.java);val network=runCatching{val cap=cm.getNetworkCapabilities(cm.activeNetwork);when{cap==null->"Offline";cap.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)->"Wi-Fi";cap.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR)->"Cellular";else->"Connected"}}.getOrDefault("Unknown");syn.tick(battery,memory,rate,tx,temp.substringBefore("°").toFloatOrNull()?:0f,charging,network);delay(2000) } }
+ LaunchedEffect(launcherVisible) { if(!launcherVisible)return@LaunchedEffect; while(true) { clock=SimpleDateFormat("HH:mm",Locale.getDefault()).format(Date()); battery=ctx.getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY); val info=ActivityManager.MemoryInfo(); ctx.getSystemService(ActivityManager::class.java).getMemoryInfo(info); memory=if(info.totalMem>0) ((1-info.availMem.toDouble()/info.totalMem)*100).toInt() else 0; val fs=StatFs(Environment.getDataDirectory().path); storage=((1-fs.availableBytes.toDouble()/fs.totalBytes)*100).toInt(); val b=ctx.registerReceiver(null,IntentFilter(Intent.ACTION_BATTERY_CHANGED)); temp=b?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE,Int.MIN_VALUE)?.takeIf { it!=Int.MIN_VALUE }?.let { "${it/10f}°C" } ?: "N/A"; charging=(b?.getIntExtra(BatteryManager.EXTRA_PLUGGED,0) ?: 0)>0; uptime=SystemClock.elapsedRealtime()/60000; saver=ctx.getSystemService(PowerManager::class.java).isPowerSaveMode; val now=SystemClock.elapsedRealtime(); val bytes=TrafficStats.getTotalRxBytes(); rate=if(bytes>=0 && lastBytes>=0 && now>lastTime) ((bytes-lastBytes).coerceAtLeast(0)*1000f/(now-lastTime)/1024) else 0f; val sent=TrafficStats.getTotalTxBytes();tx=if(sent>=0&&lastTx>=0&&now>lastTime)((sent-lastTx).coerceAtLeast(0)*1000f/(now-lastTime)/1024) else 0f;lastTx=sent;lastBytes=bytes; lastTime=now; val cm=ctx.getSystemService(android.net.ConnectivityManager::class.java);val network=runCatching{val cap=cm.getNetworkCapabilities(cm.activeNetwork);when{cap==null->"Offline";cap.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)->"Wi-Fi";cap.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR)->"Cellular";else->"Connected"}}.getOrDefault("Unknown");syn.tick(battery,memory,rate,tx,temp.substringBefore("°").toFloatOrNull()?:0f,charging,network);delay(2000) } }
  BackHandler { goHome() }
  Surface(color=Dark,modifier=Modifier.fillMaxSize()) {
  Box(Modifier.fillMaxSize().safeDrawingPadding()) {
