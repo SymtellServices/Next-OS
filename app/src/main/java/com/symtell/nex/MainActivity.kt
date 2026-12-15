@@ -38,6 +38,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -57,7 +61,10 @@ private data class AppEntry(val label:String,val intent:Intent)
 @Composable private fun NexHome(homeRequest: Int) {
  val ctx=LocalContext.current
  var page by remember { mutableStateOf("home") }; var query by remember { mutableStateOf("") }
- fun goHome() { query=""; page="home" }
+ val keyboard = LocalSoftwareKeyboardController.current
+ val focusManager = LocalFocusManager.current
+ var autoFocus by remember { mutableStateOf(false) }
+ fun goHome() { keyboard?.hide(); focusManager.clearFocus(); autoFocus=false; query=""; page="home" }
  LaunchedEffect(homeRequest) { goHome() }
  var clock by remember { mutableStateOf("") }; var battery by remember { mutableIntStateOf(-1) }; var memory by remember { mutableIntStateOf(0) }; var storage by remember { mutableIntStateOf(0) }
  var apps by remember { mutableStateOf(emptyList<AppEntry>()) }
@@ -94,12 +101,12 @@ private data class AppEntry(val label:String,val intent:Intent)
  HorizontalDivider(color=Cyan.copy(alpha=.5f)); Text("01 / DEVICE ACTIVITY",color=Cyan,fontSize=12.sp)
  Text("POWER     ${if(charging) "External power connected" else "Running on battery"}",fontSize=12.sp); Text("UPTIME    ${uptime/60}h ${uptime%60}m",fontSize=12.sp); Text("MOTION    ${if(activeMotion) "Active" else "Reduced"}",fontSize=12.sp)
  Text("02 / APPLICATION GATEWAY",color=Cyan,fontSize=12.sp)
- Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) { Module("▦  APPS",Modifier.weight(1f)){page="apps";query=""}; Module("◇  SYSTEM",Modifier.weight(1f)){page="system"} }
- OutlinedTextField(query,{query=it;page="apps"},placeholder={Text("›_ Search applications")},modifier=Modifier.fillMaxWidth(),singleLine=true,shape=CutCornerShape(8.dp))
- Text("BUILD 0.2.1 / NEURAL",color=Cyan,fontSize=10.sp)
+ Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) { Module("▦  APPS",Modifier.weight(1f)){autoFocus=false;page="apps";query=""}; Module("◇  SYSTEM",Modifier.weight(1f)){page="system"} }
+ Module("›_  Search applications",Modifier.fillMaxWidth()){query="";autoFocus=true;page="apps"}
+ Text("BUILD 0.2.2 / NEURAL",color=Cyan,fontSize=10.sp)
  } else Column(Modifier.fillMaxSize().padding(16.dp)) {
  TextButton(onClick={goHome()}) { Text("‹ HOME") }; Text(if(page=="apps") "APPLICATION GATEWAY" else "DEVICE CORE",color=Cyan,fontSize=23.sp)
- if(page=="apps") { OutlinedTextField(query,{query=it},label={Text("Search applications")},modifier=Modifier.fillMaxWidth(),singleLine=true); LazyColumn { items(apps.filter { it.label.contains(query,true) }) { app -> Text(app.label,modifier=Modifier.fillMaxWidth().clickable { try { ctx.startActivity(app.intent); goHome() } catch(e:Exception) { Toast.makeText(ctx,"Unable to launch application",Toast.LENGTH_SHORT).show() } }.padding(16.dp)); HorizontalDivider() } } } else { Text("Battery: $battery%\nMemory used: $memory%\nStorage used: $storage%\nBattery temperature: $temp\nCharging: $charging\nReceive rate: ${rate.toInt()} KB/s\nUptime: ${uptime/60}h ${uptime%60}m",modifier=Modifier.padding(vertical=20.dp)); Row(verticalAlignment=Alignment.CenterVertically) { Text("Core motion",modifier=Modifier.weight(1f)); Switch(motion,{motion=it;prefs.edit().putBoolean("motion",it).apply()}) }; OutlinedButton(onClick={ctx.startActivity(Intent(Settings.ACTION_HOME_SETTINGS))}) { Text("Choose default launcher") }; Text("Shizuku integration planned; not connected.",color=Cyan) }
+ if(page=="apps") { val requester=remember { FocusRequester() }; OutlinedTextField(query,{query=it},label={Text("Search applications")},modifier=Modifier.fillMaxWidth().focusRequester(requester),singleLine=true); LaunchedEffect(Unit) { if(autoFocus) { requester.requestFocus(); keyboard?.show(); autoFocus=false } }; LazyColumn(Modifier.weight(1f)) { items(apps.filter { it.label.contains(query,true) }) { app -> Text(app.label,modifier=Modifier.fillMaxWidth().clickable { try { ctx.startActivity(app.intent); goHome() } catch(e:Exception) { Toast.makeText(ctx,"Unable to launch application",Toast.LENGTH_SHORT).show() } }.padding(16.dp)); HorizontalDivider() } } } else { Text("Battery: $battery%\nMemory used: $memory%\nStorage used: $storage%\nBattery temperature: $temp\nCharging: $charging\nReceive rate: ${rate.toInt()} KB/s\nUptime: ${uptime/60}h ${uptime%60}m",modifier=Modifier.padding(vertical=20.dp)); Row(verticalAlignment=Alignment.CenterVertically) { Text("Core motion",modifier=Modifier.weight(1f)); Switch(motion,{motion=it;prefs.edit().putBoolean("motion",it).apply()}) }; OutlinedButton(onClick={ctx.startActivity(Intent(Settings.ACTION_HOME_SETTINGS))}) { Text("Choose default launcher") }; Text("Shizuku integration planned; not connected.",color=Cyan) }
  }
  }
  }
