@@ -22,29 +22,83 @@ private val light = Color(0xFFE0EDF2)
 private val signal = Color(0xFF78DCE8)
 private val frame = CutCornerShape(9.dp)
 
-@Composable internal fun NexTheme(content: @Composable () -> Unit) {
+@Composable
+internal fun NexTheme(content: @Composable () -> Unit) {
     val base = Typography()
     MaterialTheme(
-        colorScheme = darkColorScheme(primary=signal, onPrimary=ink, background=ink,
-            surface=ink, surfaceVariant=Color(0xFF12232E), onSurface=light,
-            onBackground=light, onSurfaceVariant=Color(0xFFABC0CA), outline=edge,
-            secondary=Color(0xFFAD91DA)),
-        shapes = Shapes(extraSmall=CutCornerShape(4.dp), small=frame, medium=frame,
-            large=CutCornerShape(12.dp), extraLarge=CutCornerShape(16.dp)),
-        typography = base.copy(
-            bodyLarge=TextStyle(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.Normal,fontSize=16.sp,lineHeight=23.sp),
-            bodyMedium=TextStyle(fontFamily=FontFamily.SansSerif,fontSize=14.sp,lineHeight=20.sp),
-            bodySmall=TextStyle(fontFamily=FontFamily.SansSerif,fontSize=12.sp,lineHeight=17.sp),
-            titleLarge=TextStyle(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.Medium,fontSize=22.sp),
-            labelLarge=TextStyle(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.Medium,fontSize=14.sp)
-        ), content={ CompositionLocalProvider(LocalContentColor provides light) { content() } })
+        colorScheme =
+            darkColorScheme(
+                primary = signal,
+                onPrimary = ink,
+                background = ink,
+                surface = ink,
+                surfaceVariant = Color(0xFF12232E),
+                onSurface = light,
+                onBackground = light,
+                onSurfaceVariant = Color(0xFFABC0CA),
+                outline = edge,
+                secondary = Color(0xFFAD91DA),
+            ),
+        shapes =
+            Shapes(
+                extraSmall = CutCornerShape(4.dp),
+                small = frame,
+                medium = frame,
+                large = CutCornerShape(12.dp),
+                extraLarge = CutCornerShape(16.dp),
+            ),
+        typography =
+            base.copy(
+                bodyLarge =
+                    TextStyle(
+                        fontFamily = FontFamily.SansSerif,
+                        fontWeight = FontWeight.Normal,
+                        fontSize = 16.sp,
+                        lineHeight = 23.sp,
+                    ),
+                bodyMedium =
+                    TextStyle(
+                        fontFamily = FontFamily.SansSerif,
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp,
+                    ),
+                bodySmall =
+                    TextStyle(
+                        fontFamily = FontFamily.SansSerif,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                    ),
+                titleLarge =
+                    TextStyle(
+                        fontFamily = FontFamily.SansSerif,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 22.sp,
+                    ),
+                labelLarge =
+                    TextStyle(
+                        fontFamily = FontFamily.SansSerif,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 14.sp,
+                    ),
+            ),
+        content = { CompositionLocalProvider(LocalContentColor provides light) { content() } },
+    )
 }
 
-internal fun Modifier.nexFrame(): Modifier = background(ink.copy(alpha=.82f),frame).border(1.dp,edge,frame)
+internal fun Modifier.nexFrame(): Modifier =
+    background(ink.copy(alpha = .82f), frame).border(1.dp, edge, frame)
 
-@Composable internal fun NexCard(modifier: Modifier = Modifier,
-    colors: CardColors = CardDefaults.cardColors(containerColor=ink),
-    content: @Composable ColumnScope.() -> Unit) {
-    Card(modifier=modifier,shape=frame,colors=colors,
-        border=BorderStroke(1.dp,edge),content=content)
+@Composable
+internal fun NexCard(
+    modifier: Modifier = Modifier,
+    colors: CardColors = CardDefaults.cardColors(containerColor = ink),
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Card(
+        modifier = modifier,
+        shape = frame,
+        colors = colors,
+        border = BorderStroke(1.dp, edge),
+        content = content,
+    )
 }
