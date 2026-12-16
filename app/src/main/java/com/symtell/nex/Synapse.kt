@@ -1,27 +1,26 @@
 package com.symtell.nex
 
 import android.content.Context
-import android.content.Intent
-import android.provider.Settings
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
+
+private fun JSONObject.reading(key: String) = (opt(key) as? Number)?.toFloat()
 
 internal data class Sample(
     val time: Long,
     val battery: Int,
     val memory: Int,
-    val rx: Float,
-    val tx: Float,
-    val temp: Float,
+    val rx: Float?,
+    val tx: Float?,
+    val temp: Float?,
 )
 
 internal class SynapseState(private val ctx: Context) {
@@ -38,7 +37,7 @@ internal class SynapseState(private val ctx: Context) {
     var lowRule by mutableStateOf(prefs.getBoolean("low", true))
         private set
 
-    var profile by mutableStateOf("Standard")
+    var profile by mutableStateOf(if (manual == "Auto") "Standard" else manual)
         private set
 
     val history = mutableStateListOf<Sample>()
@@ -56,12 +55,13 @@ internal class SynapseState(private val ctx: Context) {
                         s.getLong("t"),
                         s.getInt("b"),
                         s.getInt("m"),
-                        s.getDouble("r").toFloat(),
-                        s.getDouble("x").toFloat(),
-                        s.getDouble("c").toFloat(),
+                        s.reading("r"),
+                        s.reading("x"),
+                        s.reading("c"),
                     )
                 )
             }
+            lastSample = history.lastOrNull()?.time ?: 0L
             val e = JSONArray(prefs.getString("events", "[]"))
             for (i in 0 until e.length()) events.add(e.getString(i))
         }
@@ -69,6 +69,7 @@ internal class SynapseState(private val ctx: Context) {
 
     fun select(p: String) {
         manual = p
+        if (p != "Auto") profile = p
         prefs.edit().putString("profile", p).apply()
     }
 
@@ -90,15 +91,7 @@ internal class SynapseState(private val ctx: Context) {
         prefs.edit().putString("events", JSONArray(events.toList()).toString()).apply()
     }
 
-    fun tick(
-        b: Int,
-        m: Int,
-        rx: Float,
-        tx: Float,
-        temp: Float,
-        charging: Boolean,
-        network: String,
-    ) {
+    fun resolve(b: Int, charging: Boolean, network: String) {
         val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
         profile =
             if (manual != "Auto") manual
@@ -114,28 +107,32 @@ internal class SynapseState(private val ctx: Context) {
             log(state)
             previous = state
         }
+    }
+
+    fun sample(d: Device) {
         val now = System.currentTimeMillis()
-        if (b in 0..100 && now - lastSample >= 60000) {
-            lastSample = now
-            history.add(Sample(now, b, m, rx, tx, temp))
-            while (history.size > 240) history.removeAt(0)
-            val a = JSONArray()
-            history.forEach {
-                a.put(
-                    JSONObject()
-                        .put("t", it.time)
-                        .put("b", it.battery)
-                        .put("m", it.memory)
-                        .put("r", it.rx.toDouble())
-                        .put("x", it.tx.toDouble())
-                        .put("c", it.temp.toDouble())
-                )
-            }
-            prefs.edit().putString("history", a.toString()).apply()
+        if (d.battery !in 0..100 || d.memory !in 0..100 || now - lastSample in 0L until 60000L)
+            return
+        lastSample = now
+        history.add(Sample(now, d.battery, d.memory, d.rx, d.tx, d.temp))
+        while (history.size > 240) history.removeAt(0)
+        val a = JSONArray()
+        history.forEach {
+            a.put(
+                JSONObject()
+                    .put("t", it.time)
+                    .put("b", it.battery)
+                    .put("m", it.memory)
+                    .put("r", it.rx?.toDouble() ?: JSONObject.NULL)
+                    .put("x", it.tx?.toDouble() ?: JSONObject.NULL)
+                    .put("c", it.temp?.toDouble() ?: JSONObject.NULL)
+            )
         }
+        prefs.edit().putString("history", a.toString()).apply()
     }
 
     fun clear() {
+        lastSample = 0L
         history.clear()
         events.clear()
         prefs.edit().remove("history").remove("events").apply()
@@ -145,76 +142,123 @@ internal class SynapseState(private val ctx: Context) {
 internal fun profileColor(p: String) =
     when (p) {
         "Work" -> Color(0xFFFFBD52)
-        "Night" -> Color(0xFFFF4569)
+        "Night" -> Violet
         "Travel" -> Color(0xFFB48AFF)
-        "Charging" -> Color(0xFFA9FF62)
-        "Privacy" -> Color(0xFF8FA9B9)
+        "Charging" -> Mint
+        "Privacy" -> Mist
         "Low power" -> Color(0xFFFFBD52)
-        else -> Color(0xFF42F5E6)
+        else -> Cyan
     }
 
+internal val profiles =
+    listOf("Auto", "Standard", "Work", "Night", "Travel", "Charging", "Privacy", "Low power")
+
 @Composable
-internal fun SynapsePanel(
-    s: SynapseState,
-    ctx: Context,
-    open: (String) -> Unit,
-    search: (String) -> Unit,
-    summary: String,
-) {
-    var command by remember { mutableStateOf("") }
-    var result by remember { mutableStateOf("") }
+internal fun SynapsePanel(s: SynapseState) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text("CONTEXT / ${s.profile.uppercase()}", color = profileColor(s.profile))
-        listOf("Auto", "Standard", "Work", "Night", "Travel", "Charging", "Privacy", "Low power")
-            .chunked(3)
-            .forEach { group ->
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    group.forEach { p ->
-                        OutlinedButton(onClick = { s.select(p) }, modifier = Modifier.weight(1f)) {
-                            Text(if (s.manual == p) "• $p" else p, fontSize = 10.sp)
-                        }
+        NexCard(tint = profileColor(s.profile)) {
+            Caption("Active profile")
+            Text(
+                s.profile,
+                color = profileColor(s.profile),
+                style = MaterialTheme.typography.headlineLarge,
+            )
+            Text(
+                when (s.profile) {
+                    "Privacy" -> "Agenda and notification content hidden. Motion paused."
+                    "Low power",
+                    "Night" -> "Home motion paused."
+                    else -> "Home illumination follows the active profile."
+                }
+            )
+        }
+        Section("Profile")
+        profiles.chunked(2).forEach { group ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                group.forEach { p ->
+                    Choice(p, s.manual == p, Modifier.weight(1f), tint = profileColor(p)) {
+                        s.select(p)
                     }
                 }
             }
-        Text("AUTOMATION / automatic profile rules")
-        listOf(
-                Triple("charge", "Charger → Charging", s.chargeRule),
-                Triple("night", "22:00–06:00 → Night", s.nightRule),
-                Triple("low", "Battery ≤20% → Low power", s.lowRule),
+        }
+        NexCard {
+            Section("Automatic rules")
+            Caption(
+                "When Auto is selected, the first matching rule wins. Otherwise Standard applies."
             )
-            .forEach { (k, l, v) ->
-                Row {
-                    Text(l, Modifier.weight(1f))
-                    Switch(v, { s.rule(k, it) })
-                }
-            }
+            NexSwitch("Battery ≤20% → Low power", s.lowRule) { s.rule("low", it) }
+            NexSwitch("Charger → Charging", s.chargeRule) { s.rule("charge", it) }
+            NexSwitch("22:00–06:00 → Night", s.nightRule) { s.rule("night", it) }
+        }
     }
 }
 
-@Composable
-internal fun Graph(label: String, values: List<Float>, max: Float = 0f) {
-    Text(
-        "$label / ${values.lastOrNull()?.let{String.format(java.util.Locale.US,"%.1f",it)}?:"—"}",
-        fontSize = 11.sp,
+private data class Metric(val name: String, val unit: String, val read: (Sample) -> Float?)
+
+private val metrics =
+    listOf(
+        Metric("Battery", "%") { it.battery.toFloat() },
+        Metric("Memory", "%") { it.memory.toFloat() },
+        Metric("Download", "KiB/s") { it.rx },
+        Metric("Upload", "KiB/s") { it.tx },
+        Metric("Temperature", "°C") { it.temp },
     )
-    Canvas(Modifier.fillMaxWidth().height(52.dp)) {
-        val top = if (max > 0) max else (values.maxOrNull() ?: 1f).coerceAtLeast(1f)
-        if (values.size == 1)
-            drawCircle(
-                Color(0xFF42F5E6),
-                3.dp.toPx(),
-                Offset(size.width / 2, size.height * (1 - values[0].coerceIn(0f, top) / top)),
-            )
-        for (i in 1 until values.size) {
-            fun point(j: Int) =
-                Offset(
-                    size.width * j / (values.size - 1),
-                    size.height * (1 - values[j].coerceIn(0f, top) / top),
-                )
-            drawLine(Color(0xFF42F5E6), point(i - 1), point(i), 2.dp.toPx())
+
+@Composable
+internal fun HistoryPanel(s: SynapseState, now: Long, initial: Int) {
+    var confirm by remember { mutableStateOf(false) }
+    var range by remember { mutableIntStateOf(2) }
+    val pager =
+        androidx.compose.foundation.pager.rememberPagerState(initialPage = initial) { metrics.size }
+    val scope = rememberCoroutineScope()
+    val history =
+        s.history
+            .toList()
+            .filter { range == 2 || it.time >= now - (if (range == 0) 15 else 60) * 60000L }
+            .sortedBy { it.time }
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Caption("${s.history.size} stored samples · collected each minute while visible")
+        NexTabs(listOf("15 min", "1 hour", "All saved"), range) { range = it }
+        NexTabs(metrics.map { it.name }, pager.currentPage) {
+            scope.launch { pager.animateScrollToPage(it) }
         }
+        androidx.compose.foundation.pager.HorizontalPager(
+            state = pager,
+            modifier = Modifier.fillMaxWidth(),
+        ) { i ->
+            val metric = metrics[i]
+            NexCard(tint = if (i % 2 == 0) Cyan else Violet) {
+                Trace(
+                    if (i == 4) "Battery temperature" else metric.name,
+                    metric.unit,
+                    history.mapNotNull { r -> metric.read(r)?.let { Reading(r.time, it) } },
+                    90000L,
+                    if (i % 2 == 0) Cyan else Violet,
+                    percent = metric.unit == "%",
+                )
+                Caption("Tap a point to inspect it. Breaks indicate gaps in collection.")
+            }
+        }
+        Section("Device events")
+        if (s.events.isEmpty()) Caption("No events recorded")
+        s.events.forEach { Caption(it) }
+        TextButton(onClick = { confirm = true }) { Text("Clear history", color = Amber) }
     }
+    if (confirm)
+        Confirm(
+            "Clear local history?",
+            "All samples and device events will be removed.",
+            "Clear",
+            { confirm = false },
+        ) {
+            s.clear()
+            confirm = false
+        }
 }

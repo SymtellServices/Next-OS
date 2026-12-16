@@ -2,22 +2,15 @@ package com.symtell.nex
 
 import android.app.Notification
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
-import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
-import android.util.Xml
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.net.HttpURLConnection
@@ -29,9 +22,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import org.xmlpull.v1.XmlPullParser
-
-internal data class FeedSource(val category: String, val url: String)
 
 internal data class PulseItem(
     val category: String,
@@ -41,13 +31,10 @@ internal data class PulseItem(
     val time: Long = System.currentTimeMillis(),
 )
 
-internal val defaults = emptyList<FeedSource>()
-private val accent = Color(0xFF42F5E6)
-
 internal object NoticeStream {
     val entries = mutableStateListOf<PulseItem>()
     val active = mutableStateMapOf<String, StatusBarNotification>()
-    var test by mutableIntStateOf(0)
+    var priority by mutableStateOf(false)
     var pulseEvent by mutableLongStateOf(0L)
     var service: PulseNotifications? = null
 }
@@ -96,8 +83,13 @@ class PulseNotifications : NotificationListenerService() {
             animate &&
                 !title.contains("screenshot", true) &&
                 (previous == null || previous.title != "$label: $title" || previous.detail != body)
-        )
+        ) {
+            val ranking = Ranking()
+            NoticeStream.priority =
+                currentRanking.getRanking(sbn.key, ranking) &&
+                    ranking.importance >= android.app.NotificationManager.IMPORTANCE_HIGH
             NoticeStream.pulseEvent++
+        }
         NoticeStream.active[sbn.key] = sbn
         NoticeStream.entries.removeAll { it.link == sbn.key }
         NoticeStream.entries.add(
@@ -112,11 +104,8 @@ private fun fetch(address: String): String {
     val c = URL(address).openConnection() as HttpURLConnection
     c.connectTimeout = 7000
     c.readTimeout = 7000
-    c.setRequestProperty("User-Agent", "NEX-OS/0.3.0 (personal Android launcher)")
-    c.setRequestProperty(
-        "Accept",
-        "application/rss+xml, application/atom+xml, application/json, */*",
-    )
+    c.setRequestProperty("User-Agent", "NEX-OS (https://github.com/SymtellServices/Next-OS)")
+    c.setRequestProperty("Accept", "application/json, application/geo+json")
     try {
         require(c.responseCode in 200..299) { "HTTP ${c.responseCode}" }
         return c.inputStream.bufferedReader().use { r ->
@@ -134,54 +123,12 @@ private fun fetch(address: String): String {
     }
 }
 
-private fun parse(source: FeedSource, xml: String): List<PulseItem> {
-    val p = Xml.newPullParser()
-    p.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, true)
-    p.setInput(xml.reader())
-    val out = mutableListOf<PulseItem>()
-    var inside = false
-    var title = ""
-    var link = ""
-    var field = ""
-    var depth = 0
-    while (p.eventType != XmlPullParser.END_DOCUMENT && out.size < 12) {
-        when (p.eventType) {
-            XmlPullParser.START_TAG -> {
-                val n = p.name
-                if (n == "item" || n == "entry") {
-                    inside = true
-                    depth = p.depth
-                    title = ""
-                    link = ""
-                } else if (inside && p.depth == depth + 1) {
-                    field = n
-                    if (n == "link") {
-                        val href = p.getAttributeValue(null, "href")
-                        val rel = p.getAttributeValue(null, "rel")
-                        if (href != null && (rel == null || rel == "alternate")) link = href
-                    }
-                }
-            }
-            XmlPullParser.TEXT ->
-                if (inside) {
-                    if (field == "title") title += p.text
-                    else if (field == "link" && link.isBlank()) link = p.text.trim()
-                }
-            XmlPullParser.END_TAG -> {
-                if (inside && p.depth == depth) {
-                    if (title.isNotBlank())
-                        out.add(PulseItem(source.category, title.trim(), link.trim()))
-                    inside = false
-                }
-                if (p.depth == depth + 1) field = ""
-            }
-        }
-        p.next()
-    }
-    return out
-}
-
-internal data class WeatherPlace(val label: String, val lat: String, val lon: String)
+internal data class WeatherPlace(
+    val label: String,
+    val lat: String,
+    val lon: String,
+    val country: String = "",
+)
 
 internal suspend fun findWeatherPlaces(query: String): List<WeatherPlace> =
     withContext(Dispatchers.IO) {
@@ -202,25 +149,13 @@ internal suspend fun findWeatherPlaces(query: String): List<WeatherPlace> =
                     .joinToString(", "),
                 o.getDouble("latitude").toString(),
                 o.getDouble("longitude").toString(),
+                o.optString("country_code"),
             )
         }
     }
 
-internal class PulseState(private val ctx: Context) {
+internal class PulseState(ctx: Context, private val download: (String) -> String = ::fetch) {
     private val prefs = ctx.getSharedPreferences("pulse", 0)
-    var sources by
-        mutableStateOf(
-            runCatching {
-                    val a = JSONArray(prefs.getString("sources", null) ?: error("default"))
-                    (0 until a.length()).map {
-                        val o = a.getJSONObject(it)
-                        FeedSource(o.getString("category"), o.getString("url"))
-                    }
-                }
-                .getOrDefault(defaults)
-        )
-        private set
-
     var entries by
         mutableStateOf(
             runCatching {
@@ -255,13 +190,14 @@ internal class PulseState(private val ctx: Context) {
     fun setInterval(value: Int) {
         intervalMinutes = value
         prefs.edit().putInt("interval_minutes", value).apply()
-        request()
     }
 
     fun setUnits(value: Boolean) {
-        celsius = value
-        prefs.edit().putBoolean("celsius", value).apply()
-        request()
+        if (value != celsius) {
+            celsius = value
+            prefs.edit().putBoolean("celsius", value).apply()
+            request()
+        }
     }
 
     var errors by mutableStateOf(emptyList<String>())
@@ -286,256 +222,242 @@ internal class PulseState(private val ctx: Context) {
     var placeName by mutableStateOf(prefs.getString("place_name", "").orEmpty())
         private set
 
-    fun setLocation(lat: String, lon: String, label: String = "Manual coordinates") {
-        if (
-            lat.toDoubleOrNull()?.let { it in -90.0..90.0 } == true &&
-                lon.toDoubleOrNull()?.let { it in -180.0..180.0 } == true
-        ) {
-            latitude = lat
-            longitude = lon
-            placeName = label
-            lastSuccess = 0L
-            weather = "Weather unavailable"
-            entries = emptyList()
-            prefs
-                .edit()
-                .putString("lat", lat)
-                .putString("lon", lon)
-                .putString("place_name", label)
-                .remove("weather_updated")
-                .remove("weather")
-                .remove("cache")
-                .apply()
-            request()
-        } else {
-            status = "Invalid coordinates. Latitude: -90 to 90; longitude: -180 to 180."
-        }
-    }
+    var forecast by
+        mutableStateOf(
+            prefs.getString("forecast_v1", null)?.let {
+                runCatching { parseForecast(it) }.getOrNull()
+            }
+        )
+        private set
 
-    fun changeSources(list: List<FeedSource>) {
-        sources = list
+    var alertTime by mutableLongStateOf(prefs.getLong("alerts_updated", 0))
+        private set
+
+    var alertStatus by
+        mutableStateOf(if (entries.isEmpty()) "US alerts not checked" else "Saved US alerts")
+        private set
+
+    var busy by mutableStateOf(false)
+        private set
+
+    private var handled = 0
+    private var retryAfter = 0L
+    private var failures = 0
+
+    fun setLocation(
+        lat: String,
+        lon: String,
+        label: String = "Manual coordinates",
+        country: String = "",
+    ) {
+        if (!validCoordinates(lat, lon)) {
+            status =
+                "Invalid coordinates. Latitude must be between −90 and 90, longitude between −180 and 180."
+            return
+        }
+        latitude = lat
+        longitude = lon
+        placeName = label
+        lastSuccess = 0L
+        weather = "Weather unavailable"
+        forecast = null
+        entries = emptyList()
+        errors = emptyList()
+        alertTime = 0L
+        retryAfter = 0L
+        failures = 0
+        alertStatus = "US alerts not checked"
         prefs
             .edit()
-            .putString(
-                "sources",
-                JSONArray(list.map { JSONObject().put("category", it.category).put("url", it.url) })
-                    .toString(),
-            )
+            .putString("lat", lat)
+            .putString("lon", lon)
+            .putString("place_name", label)
+            .putString("country", country)
+            .remove("weather_updated")
+            .remove("weather")
+            .remove("forecast_v1")
+            .remove("alerts_updated")
+            .remove("cache")
             .apply()
         request()
     }
 
-    private var lastUpdate = 0L
-    private var lastRequest = -1
-
-    suspend fun updateIfStale(interval: Long = 30 * 60 * 1000L, manualOnly: Boolean = false) {
-        if (
-            (lastRequest != refresh && (!manualOnly || refresh > 0)) ||
-                (!manualOnly && android.os.SystemClock.elapsedRealtime() - lastUpdate >= interval)
-        ) {
-            update()
-            lastUpdate = android.os.SystemClock.elapsedRealtime()
-            lastRequest = refresh
+    // A single visible lifecycle effect owns refreshes. Explicit actions also work in manual mode.
+    suspend fun refreshVisible(eco: String, offline: Boolean) {
+        if (!validCoordinates(latitude, longitude)) {
+            status = "Choose a weather location"
+            return
+        }
+        if (offline) {
+            status = "Offline · showing saved data when available"
+            return
+        }
+        val interval = refreshMinutes(eco, intervalMinutes)?.times(60000L)
+        while (true) {
+            val now = System.currentTimeMillis()
+            val age = now - lastSuccess
+            if (
+                handled != refresh ||
+                    interval != null &&
+                        (forecast == null || age !in 0 until interval) &&
+                        now >= retryAfter
+            ) {
+                val generation = refresh
+                busy = true
+                try {
+                    update(generation)
+                    if (refresh == generation) handled = generation
+                } finally {
+                    busy = false
+                }
+            } else if (errors.isEmpty())
+                status = if (lastSuccess == 0L) "Manual refresh" else "Saved forecast"
+            if (interval == null) return
+            val due =
+                (if (retryAfter > 0) retryAfter else lastSuccess + interval) -
+                    System.currentTimeMillis()
+            delay(due.coerceIn(1000L, maxOf(interval, 32 * 60000L)))
         }
     }
 
-    suspend fun update() {
-        if (latitude.isBlank() || longitude.isBlank()) {
-            status = "Set weather location in Launcher Settings"
-            return
-        }
-        status = "Refreshing…"
-        val lat = latitude
-        val lon = longitude
-        val units = celsius
-        val failures = mutableListOf<String>()
-        fun current() = lat == latitude && lon == longitude && units == celsius
+    private suspend fun update(generation: Int) {
+        val lat = latitude.toDouble()
+        val lon = longitude.toDouble()
+        val units = if (celsius) "celsius" else "fahrenheit"
+        status = "Refreshing forecast…"
+        val issues = mutableListOf<String>()
         try {
-            val w =
+            val (json, data) =
                 withContext(Dispatchers.IO) {
-                    val j =
-                        JSONObject(
-                            fetch(
-                                "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current=temperature_2m,weather_code&temperature_unit=${if(units) "celsius" else "fahrenheit"}&daily=temperature_2m_max,temperature_2m_min&timezone=auto"
-                            )
+                    val raw =
+                        download(
+                            "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon" +
+                                "&current=temperature_2m,weather_code,is_day,apparent_temperature,wind_speed_10m,relative_humidity_2m,precipitation" +
+                                "&temperature_unit=$units&wind_speed_unit=kmh&precipitation_unit=mm" +
+                                "&hourly=temperature_2m,precipitation_probability" +
+                                "&daily=temperature_2m_max,temperature_2m_min,weather_code,precipitation_probability_max" +
+                                "&forecast_days=7&timeformat=unixtime&timezone=auto"
                         )
-                    val c = j.getJSONObject("current")
-                    val d = j.getJSONObject("daily")
-                    "${c.getDouble("temperature_2m").toInt()}°${if(units) "C" else "F"} / High ${d.getJSONArray("temperature_2m_max").getDouble(0).toInt()}° / Low ${d.getJSONArray("temperature_2m_min").getDouble(0).toInt()}°"
+                    raw to parseForecast(raw)
                 }
-            if (!current()) return
-            weather = w
+            if (generation != refresh) return
+            forecast = data
+            weather = data.summary
             lastSuccess = System.currentTimeMillis()
-            prefs.edit().putString("weather", w).putLong("weather_updated", lastSuccess).apply()
-            status = "Forecast updated / checking alerts"
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            failures.add("Forecast: ${e.message}")
-        }
-        try {
-            val alerts =
-                withContext(Dispatchers.IO) {
-                    val a =
-                        JSONObject(fetch("https://api.weather.gov/alerts/active?point=$lat,$lon"))
-                            .getJSONArray("features")
-                    (0 until minOf(a.length(), 20)).map {
-                        val p = a.getJSONObject(it).getJSONObject("properties")
-                        PulseItem(
-                            "Weather alert",
-                            p.optString("headline", p.optString("event")),
-                            detail = p.optString("description"),
-                        )
-                    }
-                }
-            if (!current()) return
-            entries = alerts
             prefs
                 .edit()
-                .putString(
-                    "cache",
-                    JSONArray(
-                            entries.map {
-                                JSONObject()
-                                    .put("category", it.category)
-                                    .put("title", it.title)
-                                    .put("link", it.link)
-                                    .put("detail", it.detail)
-                                    .put("time", it.time)
-                            }
-                        )
-                        .toString(),
-                )
+                .putString("forecast_v1", json)
+                .putString("weather", weather)
+                .putLong("weather_updated", lastSuccess)
                 .apply()
+            failures = 0
+            retryAfter = 0
+            handled = generation
+            status = "Forecast updated"
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            failures.add("US NWS alerts unavailable: ${e.message}")
+            if (generation != refresh) return
+            issues.add("Forecast unavailable · saved readings retained")
+            failures = (failures + 1).coerceAtMost(5)
+            retryAfter = System.currentTimeMillis() + 60000L * (1 shl failures)
+            status = "Forecast refresh failed"
         }
-        if (current()) {
-            errors = failures
-            status =
-                if (failures.isEmpty()) "Updated"
-                else "Some sources unavailable / cached data may be shown"
-        }
+        val country = prefs.getString("country", "").orEmpty()
+        if (country.isNotBlank() && country !in setOf("US", "PR", "GU", "VI", "AS", "MP")) {
+            alertStatus = "NWS alerts unavailable outside the US and its territories"
+        } else
+            try {
+                val alerts =
+                    withContext(Dispatchers.IO) {
+                        val a =
+                            JSONObject(
+                                    download(
+                                        "https://api.weather.gov/alerts/active?point=$lat,$lon"
+                                    )
+                                )
+                                .getJSONArray("features")
+                        (0 until minOf(a.length(), 20)).map { i ->
+                            val p = a.getJSONObject(i).getJSONObject("properties")
+                            PulseItem(
+                                "Weather alert",
+                                p.optString("headline", p.optString("event")),
+                                detail = p.optString("description"),
+                            )
+                        }
+                    }
+                if (generation != refresh) return
+                entries = alerts
+                alertTime = System.currentTimeMillis()
+                alertStatus =
+                    if (alerts.isEmpty()) "No alerts returned by US NWS" else "US NWS alerts"
+                prefs
+                    .edit()
+                    .putLong("alerts_updated", alertTime)
+                    .putString(
+                        "cache",
+                        JSONArray(
+                                alerts.map {
+                                    JSONObject()
+                                        .put("category", it.category)
+                                        .put("title", it.title)
+                                        .put("detail", it.detail)
+                                        .put("time", it.time)
+                                }
+                            )
+                            .toString(),
+                    )
+                    .apply()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (generation != refresh) return
+                alertStatus = "US NWS unavailable · any alerts below are cached"
+                issues.add("Could not check US alerts")
+            }
+        errors = issues
     }
 }
 
 @Composable
-internal fun PulsePanel(
-    state: PulseState,
-    page: String,
-    ctx: Context,
-    privateMode: Boolean = false,
-) {
-    var selected by remember(page) { mutableStateOf<PulseItem?>(null) }
-    var filter by remember(page) { mutableStateOf("All") }
-    var category by remember { mutableStateOf("") }
-    var url by remember { mutableStateOf("") }
+internal fun WeatherSettings(state: PulseState, ctx: Context) {
     var lat by remember(state.latitude) { mutableStateOf(state.latitude) }
     var lon by remember(state.longitude) { mutableStateOf(state.longitude) }
-    if (page == "sources") {
-        Column(Modifier.verticalScroll(rememberScrollState())) {
-            WeatherLocationPicker(state, ctx)
-            Text("Advanced / decimal coordinates", color = accent)
-            OutlinedTextField(lat, { lat = it }, label = { Text("Latitude") })
-            OutlinedTextField(lon, { lon = it }, label = { Text("Longitude") })
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        NexCard { WeatherLocationPicker(state, ctx) }
+        NexCard {
+            Section("Manual coordinates")
+            OutlinedTextField(lat, { lat = it }, label = { Text("Latitude") }, singleLine = true)
+            OutlinedTextField(lon, { lon = it }, label = { Text("Longitude") }, singleLine = true)
             Button(onClick = { state.setLocation(lat.trim(), lon.trim()) }) {
                 Text("Save location")
             }
-            Text(state.status)
-            Text("Temperature units")
-            Row {
-                TextButton(onClick = { state.setUnits(false) }) {
-                    Text(if (!state.celsius) "✓ Fahrenheit" else "Fahrenheit")
-                }
-                TextButton(onClick = { state.setUnits(true) }) {
-                    Text(if (state.celsius) "✓ Celsius" else "Celsius")
-                }
-            }
-            Text("Refresh interval")
-            listOf(0, 5, 10, 15, 30, 60, -1).forEach { n ->
-                Row {
-                    RadioButton(state.intervalMinutes == n, onClick = { state.setInterval(n) })
-                    Text(
-                        if (n == 0) "Managed by ECO"
-                        else if (n < 0) "Manual only" else "$n minutes",
-                        modifier = Modifier.clickable { state.setInterval(n) }.padding(12.dp),
-                    )
-                }
+            Text(state.status, color = if (state.status.startsWith("Invalid")) Amber else Mist)
+        }
+        Section("Temperature units")
+        listOf("Fahrenheit", "Celsius").forEachIndexed { index, name ->
+            Choice(name, state.celsius == (index == 1), Modifier.fillMaxWidth()) {
+                state.setUnits(index == 1)
             }
         }
-        return
-    }
-    if (page == "comms") {
-        SignalPanel(ctx, privateMode)
-        return
-    }
-    val list =
-        if (page == "comms") NoticeStream.entries.toList()
-        else if (page == "timeline")
-            ((if (privateMode) emptyList() else NoticeStream.entries.toList()) + state.entries)
-                .sortedByDescending { it.time }
-        else state.entries.filter { it.category == "Weather alert" }
-    if (selected != null) {
-        val item = selected!!
-        TextButton(onClick = { selected = null }) { Text("‹ Updates") }
-        Text(item.title, color = accent, fontSize = 20.sp)
-        Text(item.detail.ifBlank { "Open the source for the full article." })
-        if (item.link.startsWith("https://") || item.link.startsWith("http://"))
-            Button(
-                onClick = {
-                    runCatching {
-                        ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(item.link)))
-                    }
-                }
+        Section("Refresh interval")
+        Caption("Ultra Saver always uses manual refresh.")
+        listOf(0, 5, 10, 15, 30, 60, -1).forEach { n ->
+            Choice(
+                when (n) {
+                    0 -> "Managed by ECO"
+                    -1 -> "Manual only"
+                    else -> "$n minutes"
+                },
+                state.intervalMinutes == n,
+                Modifier.fillMaxWidth(),
             ) {
-                Text("Open source")
-            }
-        return
-    }
-    if (page != "comms") {
-        NexCard(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(state.placeName, color = Color(0xFFABC0CA), fontSize = 13.sp)
-                Text(
-                    state.weather.substringBefore(" / "),
-                    color = Color(0xFFE0EDF2),
-                    fontSize = 32.sp,
-                )
-                Text(state.weather.substringAfter(" / ", ""), color = accent, fontSize = 15.sp)
+                state.setInterval(n)
             }
         }
-        if (state.lastSuccess > 0 && System.currentTimeMillis() - state.lastSuccess > 3600000L)
-            Text("Cached forecast is over an hour old", color = Color(0xFFFFAA66), fontSize = 11.sp)
-        Text(state.status, fontSize = 11.sp)
-        Text(
-            if (state.lastSuccess == 0L) "No successful forecast refresh recorded"
-            else
-                "Forecast updated: " +
-                    java.text.DateFormat.getDateTimeInstance()
-                        .format(java.util.Date(state.lastSuccess)),
-            fontSize = 11.sp,
-        )
-        state.errors.forEach { Text(it, fontSize = 10.sp, color = Color(0xFFFFAA66)) }
-        TextButton(onClick = { state.request() }) { Text("Refresh") }
-        Row(Modifier.horizontalScroll(rememberScrollState())) {
-            (listOf("All") + list.map { it.category }.distinct()).forEach { c ->
-                TextButton(onClick = { filter = c }) {
-                    Text(c, color = if (filter == c) accent else Color.LightGray)
-                }
-            }
-        }
-    }
-    LazyColumn {
-        items(list.filter { filter == "All" || it.category == filter }) { item ->
-            Column(Modifier.fillMaxWidth().clickable { selected = item }.padding(10.dp)) {
-                Text(item.category, color = accent, fontSize = 10.sp)
-                Text(item.title, fontSize = 14.sp)
-            }
-            HorizontalDivider()
-        }
-        if (list.isEmpty()) item { Text("No updates available yet.") }
     }
 }
 
@@ -572,10 +494,10 @@ private fun WeatherLocationPicker(state: PulseState, ctx: Context) {
             if (it) locate()
             else message = "Location permission declined. City search is available."
         }
-    Text("Weather location", color = accent)
+    Text("Weather location", color = Cyan)
     Text(state.placeName.ifBlank { "No named location" })
     Text(
-        "Search sends the entered place to Open-Meteo. Weather requests use saved coordinates.",
+        "Search sends the entered place to Open-Meteo. Saved coordinates go to Open-Meteo and, for US or unverified locations, the US National Weather Service.",
         fontSize = 12.sp,
     )
     OutlinedTextField(
@@ -611,7 +533,7 @@ private fun WeatherLocationPicker(state: PulseState, ctx: Context) {
     results.forEach { place ->
         TextButton(
             onClick = {
-                state.setLocation(place.lat, place.lon, place.label)
+                state.setLocation(place.lat, place.lon, place.label, place.country)
                 results = emptyList()
                 message = "Location saved"
             }

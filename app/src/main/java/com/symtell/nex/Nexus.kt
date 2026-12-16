@@ -2,6 +2,7 @@ package com.symtell.nex
 
 import android.content.Context
 import android.content.pm.PackageManager
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -11,7 +12,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import rikka.shizuku.Shizuku
 
@@ -51,8 +51,29 @@ private fun shell(args: Array<String>): String {
 }
 
 @Composable
-internal fun NexusPanel(ctx: Context) {
-    var status by remember { mutableStateOf(bridgeStatus()) }
+internal fun bridgeState(visible: Boolean): String {
+    var status by remember(visible) { mutableStateOf(bridgeStatus()) }
+    if (visible)
+        DisposableEffect(Unit) {
+            val received = Shizuku.OnBinderReceivedListener { status = bridgeStatus() }
+            val lost = Shizuku.OnBinderDeadListener { status = "Service offline" }
+            val permission =
+                Shizuku.OnRequestPermissionResultListener { _, _ -> status = bridgeStatus() }
+            Shizuku.addBinderReceivedListenerSticky(received)
+            Shizuku.addBinderDeadListener(lost)
+            Shizuku.addRequestPermissionResultListener(permission)
+            onDispose {
+                Shizuku.removeBinderReceivedListener(received)
+                Shizuku.removeBinderDeadListener(lost)
+                Shizuku.removeRequestPermissionResultListener(permission)
+            }
+        }
+    return status
+}
+
+@Composable
+internal fun NexusPanel(ctx: Context, visible: Boolean) {
+    val status = bridgeState(visible)
     var output by remember { mutableStateOf("") }
     var command by remember { mutableStateOf<String?>(null) }
     var pkg by remember { mutableStateOf("") }
@@ -65,18 +86,17 @@ internal fun NexusPanel(ctx: Context) {
                     .addCategory(android.content.Intent.CATEGORY_LAUNCHER),
                 0,
             )
-            .map { it.activityInfo.packageName }
-            .distinct()
-            .sorted()
+            .associate {
+                it.activityInfo.packageName to it.loadLabel(ctx.packageManager).toString()
+            }
+            .toList()
+            .sortedBy { it.second.lowercase() }
+            .toMap()
     }
-    LaunchedEffect(Unit) {
-        while (true) {
-            status = bridgeStatus()
-            delay(5000)
-        }
-    }
+
     LaunchedEffect(command) {
         val c = command ?: return@LaunchedEffect
+        val target = pkg
         output = "Working…"
         output =
             withContext(Dispatchers.IO) {
@@ -86,9 +106,9 @@ internal fun NexusPanel(ctx: Context) {
                                 "identity" -> arrayOf("id")
                                 "memory" -> arrayOf("cat", "/proc/meminfo")
                                 "network" -> arrayOf("ip", "addr")
-                                "package" -> arrayOf("dumpsys", "package", pkg)
-                                "privacy" -> arrayOf("cmd", "appops", "get", pkg)
-                                "stop" -> arrayOf("am", "force-stop", pkg)
+                                "package" -> arrayOf("dumpsys", "package", target)
+                                "privacy" -> arrayOf("cmd", "appops", "get", target)
+                                "stop" -> arrayOf("am", "force-stop", target)
                                 else -> error("Unknown command")
                             }
                         )
@@ -101,7 +121,11 @@ internal fun NexusPanel(ctx: Context) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text("SHIZUKU / $status")
+        NexCard {
+            Section("Shizuku")
+            Text(status, color = if (status.startsWith("Authorized")) Mint else Mist)
+            Caption("Optional system access. The launcher works without it.")
+        }
         if (status == "Authorization required")
             Button(
                 onClick = {
@@ -112,7 +136,7 @@ internal fun NexusPanel(ctx: Context) {
             ) {
                 Text("Authorize advanced access")
             }
-        Text("Diagnostics and confirmed system actions", fontSize = 16.sp)
+        Section("Read-only diagnostics")
         listOf(
                 "identity" to "Shell identity",
                 "memory" to "Memory diagnostics",
@@ -129,13 +153,15 @@ internal fun NexusPanel(ctx: Context) {
         OutlinedTextField(
             pkg,
             { pkg = it },
-            label = { Text("Application package") },
+            enabled = command == null,
+            label = { Text("Application name or package") },
             singleLine = true,
         )
-        Text(
-            packages.filter { it.contains(pkg, true) }.take(6).joinToString("\n"),
-            fontSize = 11.sp,
-        )
+        packages
+            .filter { (id, name) -> id.contains(pkg, true) || name.contains(pkg, true) }
+            .entries
+            .take(6)
+            .forEach { (id, name) -> LinkRow(name, id) { if (command == null) pkg = id } }
         val valid = pkg in packages && pkg != ctx.packageName && pkg != "moe.shizuku.privileged.api"
         Row {
             TextButton(
@@ -151,11 +177,24 @@ internal fun NexusPanel(ctx: Context) {
                 Text("AppOps")
             }
         }
+        if (output.isNotEmpty())
+            NexCard {
+                Text(
+                    output,
+                    Modifier.horizontalScroll(rememberScrollState()),
+                    fontFamily = Mono,
+                    fontSize = 13.sp,
+                )
+            }
+        Section("System actions", Amber)
         TextButton(
             onClick = { confirm = true },
             enabled = valid && command == null && status.startsWith("Authorized"),
         ) {
-            Text("Force stop application")
+            Text(
+                "Force stop application",
+                color = if (valid && status.startsWith("Authorized")) Amber else Mist,
+            )
         }
         if (confirm)
             AlertDialog(
@@ -178,6 +217,5 @@ internal fun NexusPanel(ctx: Context) {
                 },
                 dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
             )
-        Text(output, fontSize = 11.sp)
     }
 }

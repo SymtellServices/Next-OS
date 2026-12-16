@@ -15,19 +15,26 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
-private val teal = Color(0xFF42F5E6)
-private val panel = Color(0xFF10252E)
+private data class Event(
+    val title: String,
+    val start: Long,
+    val end: Long,
+    val allDay: Boolean,
+    val id: Long,
+)
 
-private data class Event(val title: String, val start: Long, val end: Long, val allDay: Boolean)
-
-private fun hasCalendar(ctx: Context) =
+internal fun hasCalendar(ctx: Context) =
     ctx.checkSelfPermission(android.Manifest.permission.READ_CALENDAR) ==
         PackageManager.PERMISSION_GRANTED
 
@@ -43,7 +50,13 @@ private suspend fun events(ctx: Context): List<Event> =
                 .build()
         runCatching {
                 ctx.contentResolver
-                    .query(uri, arrayOf("title", "begin", "end", "allDay"), null, null, "begin ASC")
+                    .query(
+                        uri,
+                        arrayOf("title", "begin", "end", "allDay", "event_id"),
+                        null,
+                        null,
+                        "begin ASC",
+                    )
                     ?.use { c ->
                         buildList {
                             while (c.moveToNext() && size < 100) add(
@@ -52,6 +65,7 @@ private suspend fun events(ctx: Context): List<Event> =
                                     c.getLong(1),
                                     c.getLong(2),
                                     c.getInt(3) != 0,
+                                    c.getLong(4),
                                 )
                             )
                         }
@@ -83,7 +97,7 @@ internal fun ContextStrip(
     if (!ctx.getSharedPreferences("nex", 0).getBoolean("context", true)) return
     val prefs = ctx.getSharedPreferences("nex", 0)
     fun enabled(key: String) = prefs.getBoolean("context_" + key, true)
-    var upcoming by remember { mutableStateOf<Event?>(null) }
+    var upcoming by remember(privacy, visible) { mutableStateOf<Event?>(null) }
     var alarm by remember { mutableStateOf<Long?>(null) }
     LaunchedEffect(privacy, visible) {
         if (!visible) return@LaunchedEffect
@@ -91,7 +105,7 @@ internal fun ContextStrip(
             val now = System.currentTimeMillis()
             val today = java.time.LocalDate.now()
             upcoming =
-                if (privacy) null
+                if (privacy || !enabled("calendar")) null
                 else
                     events(ctx).firstOrNull { e ->
                         if (e.allDay) {
@@ -134,12 +148,9 @@ internal fun ContextStrip(
             else -> null
         }
     item?.let {
-        NexCard(
-            Modifier.fillMaxWidth().clickable { open(it.third) },
-            colors = CardDefaults.cardColors(containerColor = panel),
-        ) {
-            Column(Modifier.padding(12.dp)) {
-                Text(it.first, color = teal, fontSize = 11.sp)
+        NexCard(Modifier.fillMaxWidth().clickable { open(it.third) }) {
+            Column {
+                Text(it.first, color = Cyan, fontSize = 11.sp)
                 Text(it.second, maxLines = 2)
             }
         }
@@ -148,15 +159,18 @@ internal fun ContextStrip(
 
 @Composable
 internal fun AgendaPanel(ctx: Context, privacy: Boolean, visible: Boolean) {
-    var granted by remember { mutableStateOf(hasCalendar(ctx)) }
+    var granted by remember(visible) { mutableStateOf(hasCalendar(ctx)) }
     val request =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
             granted = it
         }
-    var list by remember { mutableStateOf(emptyList<Event>()) }
+    var list by remember(visible, privacy, granted) { mutableStateOf(emptyList<Event>()) }
+    var loaded by remember(visible, privacy, granted) { mutableStateOf(false) }
     LaunchedEffect(granted, privacy, visible) {
         if (granted && !privacy && visible)
             while (true) {
+                granted = hasCalendar(ctx)
+                if (!granted) break
                 list =
                     events(ctx).filter { e ->
                         if (e.allDay)
@@ -166,18 +180,13 @@ internal fun AgendaPanel(ctx: Context, privacy: Boolean, visible: Boolean) {
                                 .isAfter(java.time.LocalDate.now())
                         else e.end > System.currentTimeMillis()
                     }
+                loaded = true
                 delay(60000)
             }
     }
     if (privacy) {
-        Text("Agenda hidden in Privacy profile")
+        NexCard { Text("Agenda hidden in Privacy profile") }
         return
-    }
-    if (!granted) {
-        Text("Calendar access is optional. Events stay on your device.")
-        Button(onClick = { request.launch(android.Manifest.permission.READ_CALENDAR) }) {
-            Text("Enable calendar access")
-        }
     }
     var day by remember { mutableStateOf<java.time.LocalDate?>(null) }
     val today = java.time.LocalDate.now()
@@ -192,144 +201,242 @@ internal fun AgendaPanel(ctx: Context, privacy: Boolean, visible: Boolean) {
                     e.start < end && e.end > start
                 }
         }
-    Row(Modifier.horizontalScroll(rememberScrollState())) {
-        TextButton(onClick = { day = null }) { Text("All") }
-        (0L..6L).forEach { offset ->
-            val date = today.plusDays(offset)
-            TextButton(onClick = { day = date }) {
-                Text(
-                    date.format(java.time.format.DateTimeFormatter.ofPattern("EEE d")),
-                    color = if (day == date) teal else Color.LightGray,
-                )
+    var message by remember { mutableStateOf("") }
+    fun launchCalendar(intent: Intent) {
+        runCatching {
+                ctx.startActivity(intent)
+                message = ""
             }
-        }
+            .onFailure { message = "Calendar app unavailable" }
     }
-    TextButton(
-        onClick = {
-            runCatching {
-                ctx.startActivity(
-                    Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
-                        .putExtra(
-                            CalendarContract.EXTRA_EVENT_BEGIN_TIME,
-                            (day ?: today).atStartOfDay(zone).toInstant().toEpochMilli(),
-                        )
-                )
-            }
-        }
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(vertical = 10.dp),
     ) {
-        Text("+ Create event")
-    }
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
-            Text(day?.toString() ?: "Next seven days", color = teal)
-            ctx.getSystemService(AlarmManager::class.java).nextAlarmClock?.let {
-                Text("Next alarm: " + time(it.triggerTime))
+            if (!granted)
+                NexCard {
+                    Text("Calendar access is optional. Events stay on your device.")
+                    Button(
+                        onClick = { request.launch(android.Manifest.permission.READ_CALENDAR) }
+                    ) {
+                        Text("Enable calendar access")
+                    }
+                }
+            val days = (0L..6L).map { today.plusDays(it) }
+            NexTabs(
+                listOf("All") +
+                    days.map { it.format(java.time.format.DateTimeFormatter.ofPattern("EEE d")) },
+                days.indexOf(day) + 1,
+            ) {
+                day = days.getOrNull(it - 1)
             }
+            Section(day?.toString() ?: "Next seven days")
+            ctx.getSystemService(AlarmManager::class.java).nextAlarmClock?.let {
+                Caption("Next alarm · " + time(it.triggerTime))
+            }
+            TextButton(
+                onClick = {
+                    launchCalendar(
+                        Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
+                            .putExtra(
+                                CalendarContract.EXTRA_EVENT_BEGIN_TIME,
+                                (day ?: today).atStartOfDay(zone).toInstant().toEpochMilli(),
+                            )
+                    )
+                }
+            ) {
+                Text("+ Create event")
+            }
+            if (message.isNotEmpty()) Caption(message, Amber)
         }
         items(shown) { e ->
-            NexCard(
-                Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = panel),
-            ) {
-                Column(Modifier.padding(14.dp)) {
-                    Text(eventTime(e), color = teal, fontSize = 12.sp)
-                    Text(e.title)
+            val tint = if (e.allDay) Violet else Cyan
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Canvas(Modifier.width(26.dp).height(88.dp)) {
+                    drawLine(Line, Offset(center.x, 0f), Offset(center.x, size.height), 2.dp.toPx())
+                    drawCircle(tint.copy(.25f), 10.dp.toPx())
+                    drawCircle(tint, 4.dp.toPx())
+                }
+                NexCard(
+                    Modifier.clickable(onClickLabel = "Open event") {
+                        launchCalendar(
+                            Intent(
+                                    Intent.ACTION_VIEW,
+                                    android.content.ContentUris.withAppendedId(
+                                        CalendarContract.Events.CONTENT_URI,
+                                        e.id,
+                                    ),
+                                )
+                                .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, e.start)
+                                .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, e.end)
+                        )
+                    },
+                    tint,
+                ) {
+                    Caption(
+                        if (e.allDay) eventTime(e) else eventTime(e) + " – " + time(e.end),
+                        tint,
+                    )
+                    Text(e.title, style = MaterialTheme.typography.titleMedium)
                 }
             }
         }
-        if (granted && shown.isEmpty()) item { Text("No upcoming events available") }
+        if (granted && shown.isEmpty())
+            item { Caption(if (loaded) "No upcoming events available" else "Reading calendar…") }
+    }
+}
+
+@Composable
+private fun Gauge(
+    label: String,
+    value: Int,
+    tint: Color,
+    modifier: Modifier,
+    inspect: (() -> Unit)?,
+) {
+    Column(
+        modifier
+            .then(
+                if (inspect != null)
+                    Modifier.clickable(onClickLabel = "Inspect $label history", onClick = inspect)
+                else Modifier
+            )
+            .padding(vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.fillMaxWidth().aspectRatio(1f)) {
+                val diameter = size * .78f
+                val start = Offset(size.width * .11f, size.height * .11f)
+                val stroke = Stroke(size.width * .052f, cap = StrokeCap.Round)
+                drawArc(Line, 135f, 270f, false, start, diameter, style = stroke)
+                if (value in 0..100)
+                    drawArc(tint, 135f, 2.7f * value, false, start, diameter, style = stroke)
+                for (i in 0..30) rotate(-135f + i * 9f) {
+                    drawLine(
+                        if (i % 5 == 0) tint else Line,
+                        Offset(center.x, 0f),
+                        Offset(center.x, size.height * .055f),
+                        1.dp.toPx(),
+                    )
+                }
+            }
+            Text(if (value < 0) "—" else "$value%", fontFamily = Display, fontSize = 18.sp)
+        }
+        Text(label, color = tint, style = MaterialTheme.typography.labelLarge)
     }
 }
 
 @Composable
 internal fun CoreDashboard(
-    battery: Int,
-    memory: Int,
-    storage: Int,
-    temp: String,
-    charging: Boolean,
-    rate: Float,
-    uptime: Long,
+    d: Device,
     eco: String,
     open: (String) -> Unit,
+    inspect: (Int) -> Unit,
     preview: () -> Unit,
 ) {
     Column(
-        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        NexCard(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = panel)) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("SYSTEM OVERVIEW", color = teal, fontSize = 12.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("Battery" to battery, "Memory" to memory, "Storage" to storage)
-                        .forEach { (label, value) ->
-                            Column(
-                                Modifier.weight(1f),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    CircularProgressIndicator(
-                                        progress = { value.coerceIn(0, 100) / 100f },
-                                        modifier = Modifier.size(64.dp),
-                                        color =
-                                            when (label) {
-                                                "Memory" -> Color(0xFF42F5E6)
-                                                "Storage" -> Color(0xFFFF4569)
-                                                else -> Color(0xFFE9FF55)
-                                            },
-                                        trackColor = Color(0xFF29434B),
-                                    )
-                                    Text(if (value < 0) "N/A" else "$value%", fontSize = 14.sp)
-                                }
-                                Text(label, fontSize = 12.sp)
-                            }
-                        }
+        NexCard {
+            Caption(
+                "Uptime ${d.uptime/60}h ${d.uptime%60}m  ·  ${if(d.charging)"Charging" else "On battery"}"
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Gauge(
+                    "Battery",
+                    d.battery,
+                    if (d.battery in 0..20) Amber else Mint,
+                    Modifier.weight(1f),
+                ) {
+                    inspect(0)
                 }
-                HorizontalDivider()
-                Text(
-                    "Temperature $temp  ·  ${if(charging) "Charging" else "On battery"}",
-                    fontSize = 13.sp,
+                Gauge("Memory", d.memory, Cyan, Modifier.weight(1f)) { inspect(1) }
+                Gauge(
+                    "Storage",
+                    d.storage,
+                    if (d.storage >= 95) Amber else Violet,
+                    Modifier.weight(1f),
+                    null,
                 )
-                Text(
-                    "RX ${rate.toInt()} KB/s  ·  Uptime ${uptime/60}h ${uptime%60}m",
-                    fontSize = 13.sp,
-                )
+            }
+            HorizontalDivider()
+            LinkRow("Battery temperature", d.temp?.let { "${number(it)} °C" } ?: "Unavailable") {
+                inspect(4)
+            }
+            Section(d.network)
+            Row {
+                Box(Modifier.weight(1f)) { LinkRow("Download", speed(d.rx)) { inspect(2) } }
+                Box(Modifier.weight(1f)) { LinkRow("Upload", speed(d.tx), Violet) { inspect(3) } }
             }
         }
-        CoreTile("Launcher Settings", "Appearance, layout and behavior") { open("settings") }
-        Text("SYSTEM MODULES", color = teal, fontSize = 11.sp)
-        listOf(
-                listOf(
-                    Triple("ECO", eco, "eco"),
-                    Triple("SYNAPSE", "Profiles & automation", "synapse"),
-                ),
-                listOf(
-                    Triple("NEXUS", "Advanced access & terminal", "nexus"),
-                    Triple("Telemetry", "Historical data", "telemetry"),
-                ),
-            )
-            .forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    row.forEach { (title, detail, dest) ->
-                        Box(Modifier.weight(1f)) { CoreTile(title, detail) { open(dest) } }
-                    }
-                }
+        LinkRow("Launcher settings", "Home, INDEX and connected services") { open("settings") }
+        Section("System modules")
+        NexCard(tint = Violet) {
+            LinkRow("ECO", eco) { open("eco") }
+            LinkRow("SYNAPSE", "Profiles and automation") { open("synapse") }
+            LinkRow("NEXUS", "Optional Shizuku access and local terminal") { open("nexus") }
+            LinkRow("Telemetry", "Inspect historical readings") { inspect(0) }
+            LinkRow("Diagnostics", "Permissions, connectivity and source health") {
+                open("diagnostics")
             }
-        CoreTile("Diagnostics", "Permissions, reports and troubleshooting") { open("diagnostics") }
+        }
         TextButton(onClick = preview) { Text("Preview Neural Pulse") }
     }
 }
 
 @Composable
-private fun CoreTile(title: String, detail: String, action: () -> Unit) {
-    NexCard(
-        Modifier.fillMaxWidth().heightIn(min = 100.dp).clickable(onClick = action),
-        colors = CardDefaults.cardColors(containerColor = panel),
+internal fun EcoPanel(
+    eco: String,
+    d: Device,
+    pulse: PulseState,
+    motion: Boolean,
+    change: (String) -> Unit,
+) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Column(Modifier.padding(14.dp)) {
-            Text(title + "  ›", color = teal, fontSize = 17.sp)
-            Text(detail, fontSize = 12.sp)
+        NexCard {
+            Caption("Selected power policy")
+            Text(eco, fontFamily = Display, fontSize = 28.sp, color = Mint)
+            val interval = refreshMinutes(eco, pulse.intervalMinutes)
+            Text(
+                if (interval == null) "Manual weather refresh"
+                else "Weather every $interval minutes while visible"
+            )
+            if (pulse.intervalMinutes != 0 && eco != "Ultra Saver")
+                Caption("Weather interval set in Weather settings")
+            if (d.hot) Caption("Thermal protection active", Amber)
+            if (d.saver) Caption("Android Battery Saver active", Amber)
+            if (d.constrained || !motion || !d.animations) Caption("Home motion paused", Amber)
         }
+        Section("Home rendering limits")
+        listOf(
+                "Performance" to "60 fps peak · 30 idle",
+                "Adaptive" to "60 fps peak · 15 idle",
+                "Efficiency" to "30 fps peak · static idle",
+                "Ultra Saver" to "Static · slower device sampling",
+            )
+            .forEach { (name, detail) ->
+                val interval = refreshMinutes(name, 0)
+                Choice(
+                    name,
+                    eco == name,
+                    Modifier.fillMaxWidth(),
+                    detail +
+                        "\n" +
+                        (if (interval == null) "Manual weather"
+                        else "Default weather every $interval min"),
+                ) {
+                    change(name)
+                }
+            }
+        Caption(
+            "Limits apply to the Home environment. Battery, thermal and profile overrides can pause it. Other modules use static backgrounds."
+        )
     }
 }

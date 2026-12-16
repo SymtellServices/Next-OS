@@ -8,6 +8,7 @@ import android.graphics.Canvas
 import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.os.Bundle
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -15,15 +16,19 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 
@@ -128,7 +133,7 @@ internal fun IndexPanel(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 "${visibleApps.size} applications",
-                color = Color(0xFFABC0CA),
+                color = Mist,
                 fontSize = 12.sp,
                 modifier = Modifier.weight(1f),
             )
@@ -141,24 +146,25 @@ internal fun IndexPanel(
             items(tabs.size) { i ->
                 val selected = pager.currentPage == i
                 Column(
-                    Modifier.clickable { scope.launch { pager.animateScrollToPage(i) } }
+                    Modifier.heightIn(min = 48.dp)
+                        .clickable { scope.launch { pager.animateScrollToPage(i) } }
                         .padding(horizontal = 10.dp, vertical = 8.dp)
                 ) {
                     Text(
                         tabs[i],
-                        color = if (selected) Color(0xFF8DE3EC) else Color(0xFFCEDDE5),
+                        color = if (selected) Cyan else Color(0xFFCEDDE5),
                         fontSize = 14.sp,
                     )
                     Spacer(Modifier.height(6.dp))
                     Box(
                         Modifier.width(32.dp)
                             .height(2.dp)
-                            .background(if (selected) Color(0xFF8DE3EC) else Color.Transparent)
+                            .background(if (selected) Cyan else Color.Transparent)
                     )
                 }
             }
         }
-        HorizontalDivider(color = Color(0xFF284653))
+        HorizontalDivider(color = Line)
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val columns =
                 (maxWidth.value / (if (layout == "Compact") 70f else 88f)).toInt().coerceIn(2, 7)
@@ -181,7 +187,7 @@ internal fun IndexPanel(
                         Text(
                             if (query.isNotBlank()) "Search / ${shown.size}"
                             else "$category / ${shown.size}",
-                            color = Color(0xFFABC0CA),
+                            color = Mist,
                             fontSize = 12.sp,
                             modifier = Modifier.padding(6.dp),
                         )
@@ -206,7 +212,7 @@ internal fun IndexPanel(
                                         Spacer(Modifier.height(5.dp))
                                         Text(
                                             a.label,
-                                            color = Color(0xFFE0EDF2),
+                                            color = Ice,
                                             fontSize = 12.sp,
                                             maxLines = 2,
                                             overflow =
@@ -214,7 +220,7 @@ internal fun IndexPanel(
                                                     .Ellipsis,
                                             textAlign =
                                                 androidx.compose.ui.text.style.TextAlign.Center,
-                                            modifier = Modifier.height(36.dp).fillMaxWidth(),
+                                            modifier = Modifier.heightIn(min = 36.dp).fillMaxWidth(),
                                         )
                                     }
                                 } else {
@@ -229,12 +235,7 @@ internal fun IndexPanel(
                                     ) {
                                         AppIcon(a.icon, Modifier.size(38.dp))
                                         Spacer(Modifier.width(12.dp))
-                                        Text(
-                                            a.label,
-                                            color = Color(0xFFE0EDF2),
-                                            fontSize = 14.sp,
-                                            maxLines = 2,
-                                        )
+                                        Text(a.label, color = Ice, fontSize = 14.sp, maxLines = 2)
                                     }
                                 }
                             }
@@ -245,7 +246,7 @@ internal fun IndexPanel(
                         item {
                             Text(
                                 "No applications",
-                                color = Color(0xFFABC0CA),
+                                color = Mist,
                                 modifier = Modifier.padding(16.dp),
                             )
                         }
@@ -375,174 +376,6 @@ internal fun IndexPanel(
         )
 }
 
-private fun Modifier.weightForIndex() = this.fillMaxHeight()
-
-@Composable
-internal fun TerminalPanel(
-    s: SynapseState,
-    open: (String) -> Unit,
-    search: (String) -> Unit,
-    summary: String,
-) {
-    var command by remember { mutableStateOf("") }
-    var result by remember { mutableStateOf("") }
-    Column(Modifier.verticalScroll(rememberScrollState())) {
-        Text("LOCAL TERMINAL")
-        OutlinedTextField(command, { command = it }, label = { Text("Command") })
-        Button(
-            onClick = {
-                val c = command.trim()
-                result =
-                    when {
-                        c == "status" -> summary
-                        c == "help" -> "status | apps <query> | nexus | privacy | profile <name>"
-                        c.startsWith("apps ") -> {
-                            search(c.substringAfter(' '))
-                            ""
-                        }
-                        c == "nexus" || c == "privacy" -> {
-                            open("nexus")
-                            ""
-                        }
-                        c.startsWith("profile ") -> {
-                            val p =
-                                listOf(
-                                        "Auto",
-                                        "Standard",
-                                        "Work",
-                                        "Night",
-                                        "Travel",
-                                        "Charging",
-                                        "Privacy",
-                                        "Low power",
-                                    )
-                                    .firstOrNull { it.equals(c.substringAfter(' '), true) }
-                            if (p != null) {
-                                s.select(p)
-                                "Selected $p"
-                            } else "Unknown profile"
-                        }
-                        else -> "Unknown command"
-                    }
-            }
-        ) {
-            Text("Execute")
-        }
-        Text(result)
-    }
-}
-
-@Composable
-internal fun HistoryPanel(s: SynapseState) {
-    var confirm by remember { mutableStateOf(false) }
-    Column(Modifier.verticalScroll(rememberScrollState())) {
-        Text("${s.history.size} samples / collected while visible")
-        Graph("Battery %", s.history.map { it.battery.toFloat() }, 100f)
-        Graph("Memory %", s.history.map { it.memory.toFloat() }, 100f)
-        Graph("RX KB/s", s.history.map { it.rx })
-        Graph("TX KB/s", s.history.map { it.tx })
-        Graph("Battery °C", s.history.map { it.temp })
-        Text("DEVICE EVENTS")
-        s.events.forEach { Text(it, fontSize = 11.sp) }
-        TextButton(onClick = { confirm = true }) { Text("Clear history") }
-    }
-    if (confirm)
-        AlertDialog(
-            onDismissRequest = { confirm = false },
-            title = { Text("Clear local history?") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        s.clear()
-                        confirm = false
-                    }
-                ) {
-                    Text("Clear")
-                }
-            },
-            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
-        )
-}
-
-@Composable
-internal fun SignalPanel(ctx: Context, privacy: Boolean) {
-    val manager = ctx.getSystemService(android.app.NotificationManager::class.java)
-    val allowed =
-        manager.isNotificationListenerAccessGranted(
-            android.content.ComponentName(ctx, PulseNotifications::class.java)
-        )
-    if (!allowed)
-        TextButton(
-            onClick = {
-                ctx.startActivity(
-                    Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-                )
-            }
-        ) {
-            Text("Enable notification access")
-        }
-    if (privacy) {
-        Text("Privacy profile: notification content hidden")
-        return
-    }
-    LazyColumn {
-        items(NoticeStream.entries.toList(), key = { it.link }) { item ->
-            val sbn = NoticeStream.active[item.link]
-            var expanded by remember { mutableStateOf(false) }
-            Column(Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(8.dp)) {
-                Text(item.title)
-                Text(
-                    item.detail.ifBlank { "Content unavailable" },
-                    maxLines = if (expanded) 20 else 2,
-                )
-                Text(
-                    java.text.DateFormat.getTimeInstance().format(java.util.Date(item.time)),
-                    fontSize = 10.sp,
-                )
-                Row {
-                    TextButton(
-                        onClick = { runCatching { sbn?.notification?.contentIntent?.send() } }
-                    ) {
-                        Text("Open")
-                    }
-                    if (sbn?.isClearable == true)
-                        TextButton(
-                            onClick = { NoticeStream.service?.cancelNotification(item.link) }
-                        ) {
-                            Text("Dismiss")
-                        }
-                }
-                if (expanded)
-                    sbn?.notification?.actions?.forEach { action ->
-                        val inputs = action.remoteInputs
-                        var reply by remember { mutableStateOf("") }
-                        if (!inputs.isNullOrEmpty())
-                            OutlinedTextField(reply, { reply = it }, label = { Text("Reply") })
-                        TextButton(
-                            onClick = {
-                                runCatching {
-                                    if (inputs.isNullOrEmpty()) action.actionIntent.send()
-                                    else {
-                                        val intent = Intent()
-                                        val bundle = Bundle()
-                                        inputs.forEach {
-                                            bundle.putCharSequence(it.resultKey, reply)
-                                        }
-                                        RemoteInput.addResultsToIntent(inputs, intent, bundle)
-                                        action.actionIntent.send(ctx, 0, intent)
-                                    }
-                                }
-                            }
-                        ) {
-                            Text(action.title.toString())
-                        }
-                    }
-            }
-            HorizontalDivider()
-        }
-    }
-}
-
 internal fun shareIndexAudit(ctx: Context, apps: List<IndexedApp>) {
     val prefs = ctx.getSharedPreferences("index", 0)
     val data =
@@ -572,6 +405,220 @@ internal fun shareIndexAudit(ctx: Context, apps: List<IndexedApp>) {
 }
 
 @Composable
+internal fun TerminalPanel(
+    s: SynapseState,
+    open: (String) -> Unit,
+    search: (String) -> Unit,
+    summary: String,
+) {
+    var command by remember { mutableStateOf("") }
+    var result by remember { mutableStateOf("Type help to list local commands.") }
+    fun execute() {
+        val c = command.trim()
+        result =
+            when {
+                c == "status" -> summary
+                c == "help" ->
+                    "status\napps <query>\nnexus\nprivacy\nprofile <name>\n\n" +
+                        profiles.joinToString("  /  ")
+                c.startsWith("apps ") -> {
+                    search(c.substringAfter(' '))
+                    ""
+                }
+                c == "nexus" || c == "privacy" -> {
+                    open("nexus")
+                    ""
+                }
+                c.startsWith("profile ") -> {
+                    val p = profiles.firstOrNull { it.equals(c.substringAfter(' '), true) }
+                    if (p != null) {
+                        s.select(p)
+                        "Selected $p"
+                    } else "Unknown profile"
+                }
+                else -> "Unknown command. Type help."
+            }
+    }
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        NexCard(tint = Mint) {
+            Text("LOCAL  /  ${s.profile}", fontFamily = Mono, color = Mint)
+            HorizontalDivider()
+            Text(result, Modifier.heightIn(min = 90.dp), fontFamily = Mono, fontSize = 14.sp)
+            OutlinedTextField(
+                command,
+                { command = it },
+                label = { Text("Command") },
+                prefix = { Text("› ", color = Mint) },
+                textStyle = TextStyle(fontFamily = Mono, color = Ice, fontSize = 16.sp),
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                keyboardActions = KeyboardActions(onGo = { execute() }),
+            )
+            Row(Modifier.horizontalScroll(rememberScrollState())) {
+                listOf("help", "status", "apps ", "profile ", "nexus").forEach { cmd ->
+                    TextButton(onClick = { command = cmd }) { Text(cmd, fontFamily = Mono) }
+                }
+            }
+            Button(onClick = ::execute) { Text("Execute") }
+        }
+        Caption("Commands control the launcher locally. Shizuku actions are separate in NEXUS.")
+    }
+}
+
+internal fun notificationsAllowed(ctx: Context) =
+    if (android.os.Build.VERSION.SDK_INT >= 27)
+        ctx.getSystemService(android.app.NotificationManager::class.java)
+            .isNotificationListenerAccessGranted(
+                android.content.ComponentName(ctx, PulseNotifications::class.java)
+            )
+    else
+        android.provider.Settings.Secure.getString(
+                ctx.contentResolver,
+                "enabled_notification_listeners",
+            )
+            ?.split(":")
+            ?.any {
+                android.content.ComponentName.unflattenFromString(it)?.packageName ==
+                    ctx.packageName
+            } == true
+
+@Composable
+internal fun SignalPanel(ctx: Context, privacy: Boolean, visible: Boolean) {
+    if (privacy) {
+        NexCard { Text("Notifications hidden in Privacy profile") }
+        return
+    }
+    val allowed = remember(visible) { notificationsAllowed(ctx) }
+    if (!allowed) {
+        NexCard {
+            Text("Notification access is optional.")
+            Caption(
+                "Android shares active notifications with this launcher. Their contents stay in memory."
+            )
+            TextButton(
+                onClick = {
+                    runCatching {
+                        ctx.startActivity(
+                            Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                        )
+                    }
+                }
+            ) {
+                Text("Enable notification access")
+            }
+        }
+        return
+    }
+    val entries = NoticeStream.entries.toList()
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = PaddingValues(vertical = 10.dp),
+    ) {
+        item {
+            Caption(
+                if (entries.isEmpty()) "No active notifications"
+                else "${entries.size} active notifications"
+            )
+        }
+        items(entries, key = { it.link }) { item ->
+            val sbn = NoticeStream.active[item.link]
+            var expanded by remember { mutableStateOf(false) }
+            val name = item.title.substringBefore(": ")
+            val title = item.title.substringAfter(": ", "")
+            val icon =
+                remember(sbn) {
+                    sbn?.let {
+                        runCatching { ctx.packageManager.getApplicationIcon(it.packageName) }
+                            .getOrNull()
+                    }
+                }
+            var feedback by remember(item) { mutableStateOf("") }
+            fun perform(action: () -> Unit) {
+                feedback = if (runCatching(action).isFailure) "Action unavailable" else ""
+            }
+            NexCard(
+                Modifier.clickable(onClickLabel = if (expanded) "Collapse" else "Expand") {
+                    expanded = !expanded
+                },
+                if (expanded) Violet else Cyan,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (icon != null) AppIcon(icon, Modifier.size(28.dp))
+                    Text(
+                        name,
+                        Modifier.weight(1f),
+                        color = Cyan,
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                    Caption(
+                        java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT)
+                            .format(java.util.Date(item.time))
+                    )
+                }
+                if (title.isNotBlank()) Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    item.detail.ifBlank { "Content unavailable" },
+                    maxLines = if (expanded) Int.MAX_VALUE else 2,
+                    overflow = TextOverflow.Ellipsis,
+                    color = Mist,
+                )
+                Row(Modifier.horizontalScroll(rememberScrollState())) {
+                    sbn?.notification?.contentIntent?.let { intent ->
+                        TextButton(onClick = { perform { intent.send() } }) { Text("Open") }
+                    }
+                    if (sbn?.isClearable == true)
+                        TextButton(
+                            onClick = {
+                                perform { NoticeStream.service?.cancelNotification(item.link) }
+                            }
+                        ) {
+                            Text("Dismiss")
+                        }
+                    TextButton(onClick = { expanded = !expanded }) {
+                        Text(if (expanded) "Less" else "More")
+                    }
+                }
+                if (expanded)
+                    sbn?.notification?.actions?.forEach { action ->
+                        val inputs = action.remoteInputs
+                        var reply by remember(item, action) { mutableStateOf("") }
+                        if (!inputs.isNullOrEmpty())
+                            OutlinedTextField(reply, { reply = it }, label = { Text("Reply") })
+                        TextButton(
+                            onClick = {
+                                perform {
+                                    if (inputs.isNullOrEmpty()) action.actionIntent.send()
+                                    else {
+                                        val intent = Intent()
+                                        val bundle = Bundle()
+                                        inputs.forEach {
+                                            bundle.putCharSequence(it.resultKey, reply)
+                                        }
+                                        RemoteInput.addResultsToIntent(inputs, intent, bundle)
+                                        action.actionIntent.send(ctx, 0, intent)
+                                        reply = ""
+                                    }
+                                }
+                            }
+                        ) {
+                            Text(action.title.toString())
+                        }
+                    }
+                if (feedback.isNotBlank()) Caption(feedback, Amber)
+            }
+        }
+    }
+}
+
+@Composable
 internal fun LauncherSettings(
     ctx: Context,
     motion: Boolean,
@@ -579,109 +626,190 @@ internal fun LauncherSettings(
     open: (String) -> Unit,
 ) {
     val prefs = remember { ctx.getSharedPreferences("index", 0) }
+    val nex = remember { ctx.getSharedPreferences("nex", 0) }
     var layout by remember {
         mutableStateOf(
             prefs.getString("layout", if (prefs.getBoolean("grid", true)) "Comfortable" else "List")
-                ?: "Comfortable"
         )
     }
+    var group by remember { mutableStateOf("") }
+    BackHandler(group.isNotBlank()) { group = "" }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        NexCard(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp)) {
-                Text("App library", fontSize = 20.sp)
-                Text("Display layout")
-                listOf("Compact", "Comfortable", "List").forEach { v ->
-                    Row(
-                        Modifier.fillMaxWidth().clickable {
-                            layout = v
-                            prefs.edit().putString("layout", v).apply()
-                        },
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(
-                            selected = layout == v,
-                            onClick = {
+        if (group.isEmpty()) {
+            NexCard {
+                listOf(
+                        "Home" to "Context strip and sources",
+                        "App library" to "INDEX · $layout",
+                        "Appearance" to "Motion and power policy",
+                        "Notifications" to "Access and privacy",
+                        "Connected services" to "Weather and calendar",
+                        "About" to "Version and licenses",
+                    )
+                    .forEach { (title, desc) -> LinkRow(title, desc) { group = title } }
+            }
+            TextButton(onClick = { open("system") }) { Text("Back to Device Core") }
+        } else {
+            TextButton(onClick = { group = "" }) { Text("‹ All settings") }
+            NexCard {
+                Section(group)
+                when (group) {
+                    "Home" -> {
+                        listOf(
+                                "context" to "Context strip",
+                                "context_battery" to "Battery warnings",
+                                "context_storage" to "Storage warnings",
+                                "context_calendar" to "Calendar events",
+                                "context_notifications" to "Active notifications",
+                                "context_alarm" to "Next alarm",
+                            )
+                            .forEach { (key, label) ->
+                                var enabled by
+                                    remember(key) { mutableStateOf(nex.getBoolean(key, true)) }
+                                NexSwitch(label, enabled) {
+                                    enabled = it
+                                    nex.edit().putBoolean(key, it).apply()
+                                }
+                            }
+                    }
+                    "App library" ->
+                        listOf("Compact", "Comfortable", "List").forEach { v ->
+                            Choice(v, layout == v, Modifier.fillMaxWidth()) {
                                 layout = v
                                 prefs.edit().putString("layout", v).apply()
-                            },
+                            }
+                        }
+                    "Appearance" -> {
+                        NexSwitch("Core motion", motion, onMotion)
+                        Caption("Follows Android reduced motion, power saver and thermal limits.")
+                        LinkRow("ECO", "Rendering and refresh intervals") { open("eco") }
+                    }
+                    "Notifications" -> {
+                        LinkRow("Android notification access") {
+                            runCatching {
+                                ctx.startActivity(
+                                    Intent(
+                                        android.provider.Settings
+                                            .ACTION_NOTIFICATION_LISTENER_SETTINGS
+                                    )
+                                )
+                            }
+                        }
+                        LinkRow("SYNAPSE", "Privacy hides notifications and calendar events") {
+                            open("synapse")
+                        }
+                    }
+                    "Connected services" -> {
+                        LinkRow("Weather location", "City, coordinates, units and refresh") {
+                            open("sources")
+                        }
+                        LinkRow("Agenda", "Local calendar access") { open("agenda") }
+                    }
+                    "About" -> {
+                        Text("NEX//OS · SYNAPSE")
+                        Caption(
+                            "Version " +
+                                ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName +
+                                " · Apache 2.0"
                         )
-                        Text(v)
+                        listOf(
+                                "manrope" to "Manrope",
+                                "spacegrotesk" to "Space Grotesk",
+                                "ibmplexmono" to "IBM Plex Mono",
+                            )
+                            .forEach { (font, label) ->
+                                var show by remember { mutableStateOf(false) }
+                                LinkRow(label, "SIL Open Font License 1.1") { show = !show }
+                                if (show)
+                                    Text(
+                                        remember(font) {
+                                            ctx.assets
+                                                .open("fonts/$font.txt")
+                                                .bufferedReader()
+                                                .use { it.readText() }
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                    )
+                            }
                     }
                 }
             }
         }
-        var contextEnabled by remember {
-            mutableStateOf(ctx.getSharedPreferences("nex", 0).getBoolean("context", true))
-        }
-        NexCard(Modifier.fillMaxWidth()) {
-            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Context strip", Modifier.weight(1f))
-                Switch(
-                    contextEnabled,
-                    {
-                        contextEnabled = it
-                        ctx.getSharedPreferences("nex", 0).edit().putBoolean("context", it).apply()
-                    },
-                )
-            }
-        }
-        NexCard(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp)) {
-                Text("Context sources", fontSize = 20.sp)
-                listOf(
-                        "battery" to "Battery warnings",
-                        "storage" to "Storage warnings",
-                        "calendar" to "Calendar events",
-                        "notifications" to "Active notifications",
-                        "alarm" to "Next alarm",
-                    )
-                    .forEach { (key, label) ->
-                        var enabled by remember {
-                            mutableStateOf(
-                                ctx.getSharedPreferences("nex", 0)
-                                    .getBoolean("context_" + key, true)
-                            )
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(label, Modifier.weight(1f))
-                            Switch(
-                                enabled,
-                                {
-                                    enabled = it
-                                    ctx.getSharedPreferences("nex", 0)
-                                        .edit()
-                                        .putBoolean("context_" + key, it)
-                                        .apply()
-                                },
-                            )
-                        }
-                    }
-            }
-        }
-        NexCard(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp)) {
-                Text("Appearance", fontSize = 20.sp)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Core motion", Modifier.weight(1f))
-                    Switch(motion, onMotion)
-                }
-            }
-        }
-        NexCard(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp)) {
-                Text("Connected services", fontSize = 20.sp)
-                TextButton(onClick = { open("sources") }) { Text("Weather location") }
-            }
-        }
-        NexCard(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp)) {
-                Text("About NEX//OS", fontSize = 20.sp)
-                Text("SYNAPSE / 0.5.6-g · Apache 2.0")
-            }
-        }
-        TextButton(onClick = { open("system") }) { Text("Back to Device Core") }
     }
+}
+
+@Composable
+internal fun Diagnostics(
+    ctx: Context,
+    d: Device,
+    pulse: PulseState,
+    visible: Boolean,
+    open: (String) -> Unit,
+    audit: () -> Unit,
+) {
+    var confirm by remember { mutableStateOf(false) }
+    val home =
+        remember(visible) {
+            ctx.packageManager
+                .resolveActivity(
+                    Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
+                    android.content.pm.PackageManager.MATCH_DEFAULT_ONLY,
+                )
+                ?.activityInfo
+                ?.packageName == ctx.packageName
+        }
+    val bridge = bridgeState(visible)
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        NexCard {
+            Section("Android integration")
+            LinkRow("Default launcher", if (home) "NEX//OS" else "Not selected") {
+                runCatching {
+                    ctx.startActivity(Intent(android.provider.Settings.ACTION_HOME_SETTINGS))
+                }
+            }
+            listOf(
+                    "Notifications" to notificationsAllowed(ctx),
+                    "Calendar" to hasCalendar(ctx),
+                    "Approximate location" to
+                        (ctx.checkSelfPermission(
+                            android.Manifest.permission.ACCESS_COARSE_LOCATION
+                        ) == android.content.pm.PackageManager.PERMISSION_GRANTED),
+                )
+                .forEach { (name, ok) ->
+                    Text(
+                        name + " · " + if (ok) "Allowed" else "Not granted",
+                        color = if (ok) Mint else Mist,
+                    )
+                }
+            LinkRow("Shizuku", bridge) { open("nexus") }
+        }
+        NexCard(tint = Violet) {
+            Section("Weather sources", Violet)
+            Text(d.network + " · " + pulse.status)
+            Caption(pulse.alertStatus)
+            pulse.errors.forEach { Caption(it, Amber) }
+            TextButton(enabled = !pulse.busy, onClick = { pulse.request() }) {
+                Text("Retry sources")
+            }
+            LinkRow("Manage sources") { open("sources") }
+        }
+        LinkRow("Share INDEX audit", "Review privacy details before sharing", Amber) {
+            confirm = true
+        }
+    }
+    if (confirm)
+        Confirm(
+            "Share installed app audit?",
+            "This includes application names, package IDs, categories and overrides. Only share with a trusted recipient.",
+            "Choose recipient",
+            { confirm = false },
+        ) {
+            confirm = false
+            audit()
+        }
 }
