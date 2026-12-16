@@ -36,7 +36,7 @@ internal class SynapseState(private val ctx:Context) {
 }
 internal fun profileColor(p:String)=when(p){"Work"->Color(0xFFFFBD52);"Night"->Color(0xFFFF4569);"Travel"->Color(0xFFB48AFF);"Charging"->Color(0xFFA9FF62);"Privacy"->Color(0xFF8FA9B9);"Low power"->Color(0xFFFFBD52);else->Color(0xFF42F5E6)}
 @Composable internal fun SynapsePanel(s:SynapseState,ctx:Context,open:(String)->Unit,search:(String)->Unit,summary:String){
- var command by remember{mutableStateOf("")};var result by remember{mutableStateOf("")};var assistant by remember{mutableStateOf(ctx.getSharedPreferences("synapse",0).getString("assistant","").orEmpty())}
+ var command by remember{mutableStateOf("")};var result by remember{mutableStateOf("")}
  Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
  Text("CONTEXT / ${s.profile.uppercase()}",color=profileColor(s.profile));listOf("Auto","Standard","Work","Night","Travel","Charging","Privacy","Low power").chunked(3).forEach{group->Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){group.forEach{p->OutlinedButton(onClick={s.select(p)},modifier=Modifier.weight(1f)){Text(if(s.manual==p) "• $p" else p,fontSize=10.sp)}}}}
  Text("AUTOMATION / automatic profile rules");listOf(Triple("charge","Charger → Charging",s.chargeRule),Triple("night","22:00–06:00 → Night",s.nightRule),Triple("low","Battery ≤20% → Low power",s.lowRule)).forEach{(k,l,v)->Row{Text(l,Modifier.weight(1f));Switch(v,{s.rule(k,it)})}}
