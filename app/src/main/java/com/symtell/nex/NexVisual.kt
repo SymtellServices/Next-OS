@@ -212,9 +212,40 @@ internal fun Choice(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun NexTabs(labels: List<String>, selected: Int, select: (Int) -> Unit) {
-    val scroll = rememberLazyListState()
+    @Composable
+    fun Tab(i: Int) {
+        val label = labels[i]
+        val active = i == selected
+        Box(
+            Modifier.widthIn(min = 48.dp)
+                .selectable(active, role = Role.Tab) { select(i) }
+                .heightIn(min = 50.dp)
+                .background(if (active) Cyan.copy(.08f) else Color.Transparent),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                label,
+                Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                color = if (active) Cyan else Mist,
+                style = MaterialTheme.typography.labelLarge,
+            )
+            HorizontalDivider(
+                Modifier.align(Alignment.BottomCenter).width(if (active) 36.dp else 0.dp),
+                2.dp,
+                Cyan,
+            )
+        }
+    }
+    // Short tab groups can wrap at large text sizes. Longer category rails keep scrolling.
+    if (labels.size <= 3) {
+        FlowRow(Modifier.fillMaxWidth()) { labels.indices.forEach { Tab(it) } }
+        return
+    }
+    val scroll =
+        rememberLazyListState(initialFirstVisibleItemIndex = selected.coerceIn(labels.indices))
     LaunchedEffect(selected, labels) {
         if (selected in labels.indices) {
             val info = scroll.layoutInfo
@@ -223,31 +254,7 @@ internal fun NexTabs(labels: List<String>, selected: Int, select: (Int) -> Unit)
                 scroll.scrollToItem(selected)
         }
     }
-    LazyRow(Modifier.fillMaxWidth(), state = scroll) {
-        items(labels.size) { i ->
-            val label = labels[i]
-            val active = i == selected
-            Box(
-                Modifier.widthIn(min = 48.dp)
-                    .selectable(active, role = Role.Tab) { select(i) }
-                    .heightIn(min = 50.dp)
-                    .background(if (active) Cyan.copy(.08f) else Color.Transparent),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    label,
-                    Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                    color = if (active) Cyan else Mist,
-                    style = MaterialTheme.typography.labelLarge,
-                )
-                HorizontalDivider(
-                    Modifier.align(Alignment.BottomCenter).width(if (active) 36.dp else 0.dp),
-                    2.dp,
-                    Cyan,
-                )
-            }
-        }
-    }
+    LazyRow(Modifier.fillMaxWidth(), state = scroll) { items(labels.size) { i -> Tab(i) } }
 }
 
 @Composable
