@@ -10,6 +10,11 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.ui.graphics.Color
+import kotlinx.coroutines.launch
 import androidx.compose.material3.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
@@ -38,14 +43,26 @@ private fun classify(ctx:Context,a:IndexedApp)=classifyDetail(ctx,a).category
 @Composable internal fun IndexPanel(ctx:Context,apps:List<IndexedApp>,query:String,launch:(IndexedApp)->Unit){
  val prefs=remember{ctx.getSharedPreferences("index",0)}; var custom by remember{mutableStateOf(runCatching{val a=JSONArray(prefs.getString("categories","[]"));(0 until a.length()).map{a.getString(it)}}.getOrDefault(emptyList()))};var revision by remember{mutableIntStateOf(0)};var filter by remember{mutableStateOf("All")};val layout=prefs.getString("layout",if(prefs.getBoolean("grid",true)) "Comfortable" else "List");val grid=layout!="List";var edit by remember{mutableStateOf<IndexedApp?>(null)};var adding by remember{mutableStateOf(false)};var name by remember{mutableStateOf("")};var showHidden by remember{mutableStateOf(false)}
  val categories=(baseCategories+custom).distinct();val classified=remember(apps,revision){apps.associateWith{prefs.getString("cat:"+it.intent.component?.packageName,null)?:classify(ctx,it)}}
- Row{TextButton(onClick={adding=true}){Text("Add category")};TextButton(onClick={showHidden=!showHidden}){Text(if(showHidden) "Hide hidden" else "Show hidden")}}
- val shown=apps.filter{(showHidden||!prefs.getBoolean("hidden:"+it.intent.component?.flattenToString(),false))&&it.label.contains(query,true)&&(query.isNotBlank()||filter=="All"||classified[it]==filter)}
- BoxWithConstraints(Modifier.fillMaxWidth().weightForIndex()){val columns=((maxWidth.value-118f)/(if(layout=="Compact") 68f else 96f)).toInt().coerceIn(1,6)
- Row(Modifier.fillMaxWidth().weightForIndex(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
- LazyColumn(Modifier.width(112.dp).fillMaxHeight(),verticalArrangement=Arrangement.spacedBy(3.dp)){items(listOf("All")+categories.filter{c->classified.values.any{it==c}}){c->Text(c+" ("+(if(c=="All")apps.size else classified.values.count{it==c})+")",fontSize=12.sp,modifier=Modifier.fillMaxWidth().background(if(filter==c) androidx.compose.ui.graphics.Color(0xFF164044) else androidx.compose.ui.graphics.Color.Transparent).clickable{filter=c}.padding(10.dp))}}
- LazyColumn(Modifier.weight(1f).fillMaxHeight(),verticalArrangement=Arrangement.spacedBy(4.dp)){item{Text(if(query.isNotBlank()) "SEARCH / ${shown.size}" else "$filter / ${shown.size}",fontSize=12.sp)};items(shown.chunked(if(grid)columns else 1)){row->Row(Modifier.fillMaxWidth()){row.forEach{a->if(grid){Column(Modifier.weight(1f).padding(2.dp).nexFrame().combinedClickable(onClick={launch(a)},onLongClick={edit=a}).padding(4.dp),horizontalAlignment=Alignment.CenterHorizontally){AppIcon(a.icon,Modifier.size(if(layout=="Compact") 36.dp else 48.dp));Text(a.label,fontSize=12.sp,maxLines=2,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis,textAlign=androidx.compose.ui.text.style.TextAlign.Center,modifier=Modifier.height(38.dp).fillMaxWidth())}}else{Row(Modifier.fillMaxWidth().combinedClickable(onClick={launch(a)},onLongClick={edit=a}).padding(5.dp),verticalAlignment=Alignment.CenterVertically){AppIcon(a.icon,Modifier.size(36.dp));Spacer(Modifier.width(8.dp));Text(a.label,fontSize=13.sp,maxLines=2,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)}}};if(grid)repeat(columns-row.size){Spacer(Modifier.weight(1f))}}}}
+ val tabs=listOf("All")+categories.filter{c->classified.values.any{it==c}||c in custom}
+ val pager=rememberPagerState(pageCount={tabs.size});val scope=rememberCoroutineScope()
+ val visibleApps=apps.filter{showHidden||!prefs.getBoolean("hidden:"+it.intent.component?.flattenToString(),false)}
+ Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(6.dp)){
+ Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text("${visibleApps.size} applications",color=Color(0xFFABC0CA),fontSize=12.sp,modifier=Modifier.weight(1f));TextButton(onClick={adding=true}){Text("Add category")};TextButton(onClick={showHidden=!showHidden}){Text(if(showHidden) "Hide hidden" else "Show hidden")}}
+ LazyRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){items(tabs.size){i->val selected=pager.currentPage==i;Column(Modifier.clickable{scope.launch{pager.animateScrollToPage(i)}}.padding(horizontal=10.dp,vertical=8.dp)){Text(tabs[i],color=if(selected) Color(0xFF8DE3EC) else Color(0xFFCEDDE5),fontSize=14.sp);Spacer(Modifier.height(6.dp));Box(Modifier.width(32.dp).height(2.dp).background(if(selected) Color(0xFF8DE3EC) else Color.Transparent))}}}
+ HorizontalDivider(color=Color(0xFF284653))
+ BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()){
+ val columns=(maxWidth.value/(if(layout=="Compact") 70f else 88f)).toInt().coerceIn(2,7)
+ HorizontalPager(state=pager,modifier=Modifier.fillMaxSize(),userScrollEnabled=query.isBlank()){i->
+ val category=tabs.getOrElse(i){"All"};val shown=visibleApps.filter{it.label.contains(query,true)&&(query.isNotBlank()||category=="All"||classified[it]==category)}
+ LazyColumn(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(6.dp)){
+ item{Text(if(query.isNotBlank()) "Search / ${shown.size}" else "$category / ${shown.size}",color=Color(0xFFABC0CA),fontSize=12.sp,modifier=Modifier.padding(6.dp))}
+ items(shown.chunked(if(grid)columns else 1)){row->Row(Modifier.fillMaxWidth()){
+ row.forEach{a->if(grid){Column(Modifier.weight(1f).combinedClickable(onClick={launch(a)},onLongClick={edit=a}).padding(vertical=8.dp,horizontal=3.dp),horizontalAlignment=Alignment.CenterHorizontally){AppIcon(a.icon,Modifier.size(if(layout=="Compact") 36.dp else 46.dp));Spacer(Modifier.height(5.dp));Text(a.label,color=Color(0xFFE0EDF2),fontSize=12.sp,maxLines=2,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis,textAlign=androidx.compose.ui.text.style.TextAlign.Center,modifier=Modifier.height(36.dp).fillMaxWidth())}}else{Row(Modifier.fillMaxWidth().combinedClickable(onClick={launch(a)},onLongClick={edit=a}).padding(10.dp),verticalAlignment=Alignment.CenterVertically){AppIcon(a.icon,Modifier.size(38.dp));Spacer(Modifier.width(12.dp));Text(a.label,color=Color(0xFFE0EDF2),fontSize=14.sp,maxLines=2)}}};if(grid)repeat(columns-row.size){Spacer(Modifier.weight(1f))}
+ }}
+ if(shown.isEmpty())item{Text("No applications",color=Color(0xFFABC0CA),modifier=Modifier.padding(16.dp))}
  }
-
+ }
+ }
  }
  edit?.let{a->AlertDialog(onDismissRequest={edit=null},title={Text(a.label)},text={Column(Modifier.heightIn(max=360.dp).verticalScroll(rememberScrollState())){TextButton(onClick={val q=ctx.getSharedPreferences("quicklink",0);val key=a.intent.component?.flattenToString().orEmpty();val pins=q.getString("pins","").orEmpty().split("|").filter{it.isNotBlank()};if(key.isNotBlank())q.edit().putString("pins",(pins+key).distinct().joinToString("|")).apply();edit=null}){Text("Pin to QUICKLINK")};TextButton(onClick={val key="hidden:"+a.intent.component?.flattenToString();prefs.edit().putBoolean(key,!prefs.getBoolean(key,false)).apply();revision++;edit=null}){Text(if(prefs.getBoolean("hidden:"+a.intent.component?.flattenToString(),false))"Unhide application" else "Hide application")};TextButton(onClick={runCatching{ctx.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+a.intent.component?.packageName)))};edit=null}){Text("App information")};TextButton(onClick={runCatching{ctx.startActivity(Intent(Intent.ACTION_DELETE,android.net.Uri.parse("package:"+a.intent.component?.packageName)))};edit=null}){Text("Uninstall (Android confirmation)")};Text("Change category");(listOf("Automatic")+categories).forEach{c->TextButton(onClick={val key="cat:"+a.intent.component?.packageName;val e=prefs.edit();if(c=="Automatic")e.remove(key) else e.putString(key,c);e.apply();revision++;edit=null}){Text(c)}}}},confirmButton={TextButton(onClick={edit=null}){Text("Cancel")}})}
  if(adding)AlertDialog(onDismissRequest={adding=false},title={Text("New category")},text={OutlinedTextField(name,{name=it},singleLine=true)},confirmButton={TextButton(onClick={if(name.isNotBlank()&&name.trim() !in categories){custom=custom+name.trim();prefs.edit().putString("categories",JSONArray(custom).toString()).apply()};name="";adding=false}){Text("Save")}})
@@ -77,7 +94,7 @@ internal fun shareIndexAudit(ctx:Context,apps:List<IndexedApp>){
  NexCard(Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp)){Text("Context sources",fontSize=20.sp);listOf("battery" to "Battery warnings","storage" to "Storage warnings","calendar" to "Calendar events","notifications" to "Active notifications","alarm" to "Next alarm").forEach{(key,label)->var enabled by remember{mutableStateOf(ctx.getSharedPreferences("nex",0).getBoolean("context_"+key,true))};Row(verticalAlignment=Alignment.CenterVertically){Text(label,Modifier.weight(1f));Switch(enabled,{enabled=it;ctx.getSharedPreferences("nex",0).edit().putBoolean("context_"+key,it).apply()})}}}}
  NexCard(Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp)){Text("Appearance",fontSize=20.sp);Row(verticalAlignment=Alignment.CenterVertically){Text("Core motion",Modifier.weight(1f));Switch(motion,onMotion)}}}
  NexCard(Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp)){Text("Connected services",fontSize=20.sp);TextButton(onClick={open("sources")}){Text("Weather location")}}}
- NexCard(Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp)){Text("About NEX//OS",fontSize=20.sp);Text("SYNAPSE / 0.5.6-f · Apache 2.0")}}
+ NexCard(Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp)){Text("About NEX//OS",fontSize=20.sp);Text("SYNAPSE / 0.5.6-g · Apache 2.0")}}
  TextButton(onClick={open("system")}){Text("Back to Device Core")}
  }
 }

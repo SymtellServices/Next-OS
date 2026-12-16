@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -31,12 +32,12 @@ private val frame = CutCornerShape(9.dp)
         shapes = Shapes(extraSmall=CutCornerShape(4.dp), small=frame, medium=frame,
             large=CutCornerShape(12.dp), extraLarge=CutCornerShape(16.dp)),
         typography = base.copy(
-            bodyLarge=TextStyle(fontFamily=FontFamily.SansSerif,fontSize=16.sp,lineHeight=23.sp),
+            bodyLarge=TextStyle(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.Normal,fontSize=16.sp,lineHeight=23.sp),
             bodyMedium=TextStyle(fontFamily=FontFamily.SansSerif,fontSize=14.sp,lineHeight=20.sp),
             bodySmall=TextStyle(fontFamily=FontFamily.SansSerif,fontSize=12.sp,lineHeight=17.sp),
             titleLarge=TextStyle(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.Medium,fontSize=22.sp),
             labelLarge=TextStyle(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.Medium,fontSize=14.sp)
-        ), content=content)
+        ), content={ CompositionLocalProvider(LocalContentColor provides light) { content() } })
 }
 
 internal fun Modifier.nexFrame(): Modifier = background(ink.copy(alpha=.82f),frame).border(1.dp,edge,frame)
