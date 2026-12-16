@@ -6,10 +6,14 @@ android {
  signingConfigs { create("release") { storeFile = file(System.getenv("NEX_KEYSTORE_PATH") ?: "unused.jks"); storePassword = System.getenv("NEX_STORE_PASSWORD"); keyAlias = System.getenv("NEX_KEY_ALIAS"); keyPassword = System.getenv("NEX_KEY_PASSWORD") } }
  buildTypes { getByName("release") { signingConfig = signingConfigs.getByName("release") } }
  buildFeatures { compose = true }
+ testOptions { unitTests.isIncludeAndroidResources = true }
+ sourceSets["test"].java.srcDir("../tests")
  compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
  kotlinOptions { jvmTarget = "17" }
 }
 dependencies {
+ testImplementation("junit:junit:4.13.2")
+ testImplementation("org.robolectric:robolectric:4.14.1")
  implementation("dev.rikka.shizuku:api:13.1.5")
  implementation("dev.rikka.shizuku:provider:13.1.5")
  implementation("androidx.activity:activity-compose:1.10.1")
