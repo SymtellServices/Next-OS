@@ -28,20 +28,10 @@ import android.graphics.Rect
 }
 internal data class IndexedApp(val label:String,val intent:Intent,val icon:Drawable)
 private val baseCategories=listOf("Communication","Social","Internet","Media","Productivity","Games","Utilities","Finance","Health","Navigation","Shopping","System","Food & Dining","Development","Education","Travel","Lifestyle","Weather","App Stores","Customization","Security","News","Sports & Fitness","Other")
-private data class Classification(val category:String,val rule:String)
-private fun classifyDetail(ctx:Context,a:IndexedApp):Classification {
- val pkg=a.intent.component?.packageName.orEmpty(); val name=(pkg+" "+a.label).lowercase(java.util.Locale.ROOT)
- val category=runCatching{ctx.packageManager.getApplicationInfo(pkg,0).category}.getOrDefault(-1)
- val exact=IndexDatabase.packages(ctx)
- exact[pkg.lowercase(java.util.Locale.ROOT)]?.let{return Classification(it,"exact package")}
- val tokens=(pkg+" "+a.label).lowercase(java.util.Locale.ROOT).split(Regex("[^a-z0-9]+" )).toSet()
- val semantic=mapOf("Security" to setOf("authenticator","vpn","antivirus","password"),"Customization" to setOf("wallpaper","launcher","iconpack","keyboard"),"App Stores" to setOf("appstore","fdroid"),"Games" to setOf("game","games","dungeon"),"Health" to setOf("dental","clinic","hospital","patient","medics"),"Productivity" to setOf("calendar","reminder","pdf"),"Utilities" to setOf("ruler","printer","print","filemanager"),"Finance" to setOf("banking","insurance","credit"))
- val hits=semantic.filterValues{terms->terms.any{it in tokens}}
- if(hits.size==1){val hit=hits.entries.first();return Classification(hit.key,"token: "+hit.value.filter{it in tokens}.joinToString())}
- val specific=mapOf("Food & Dining" to listOf("chipotle","taco bell","mcdonald","doordash","ubereats","starbucks","chick-fil","restaurant","grubhub","wendy","domino","pizza"),"Development" to listOf("termux","gitlab","spck","acode","codespace"),"Finance" to listOf("experian","credit karma","creditkarma","zelle","amex","discover","usaa","navy federal"),"Media" to listOf("prime video","disney+","disneyplus","hulu","radio","audible","kindle","peacock","paramount","crunchyroll"),"Education" to listOf("quizlet","duolingo","canvas student","coursera","khan academy","anki"),"Travel" to listOf("airbnb","booking.com","expedia","tripadvisor","southwest","delta airlines","united airlines"),"Weather" to listOf("weather","storm central","radarforge"),"Lifestyle" to listOf("bible","prayer","orthodox","church","pinterest"))
- specific.entries.firstOrNull{(_,terms)->terms.any{name.contains(it)}}?.let{return Classification(it.key,"specific keyword")}
- val result=when { listOf("bank","wallet","finance","paypal","credit union","capital one","chase","venmo","cash app","fidelity","robinhood").any{name.contains(it)}->"Finance";listOf("health","fitness","medical","mychart","adventhealth","strava").any{name.contains(it)}->"Health";listOf("shopping","amazon","walmart","target","ebay","etsy","costco").any{name.contains(it)}->"Shopping";listOf("browser","chrome","firefox").any{name.contains(it)}->"Internet";listOf("message","mail","phone","signal","whatsapp").any{name.contains(it)}->"Communication";listOf("settings","system","shizuku","one ui","device care","good lock").any{name.contains(it)}->"System";listOf("termux","calculator","clock","files","obtainium","scanner","speedtest").any{name.contains(it)}->"Utilities";listOf("calendar","reminder","office","docs","notion","chatgpt","gemini","drive","notes","spck").any{name.contains(it)}->"Productivity";listOf("spotify","youtube","gallery","camera","music","netflix","plex","podcast","video").any{name.contains(it)}->"Media";listOf("maps","waze","navigation","uber","lyft").any{name.contains(it)}->"Navigation";listOf("discord","telegram","messenger","contacts","reddit","teams").any{name.contains(it)}->"Communication";else->when(category){0->"Games";1,2,3->"Media";4->"Social";5->"News";6->"Navigation";7->"Productivity";8->"Shopping";else->"Other"} }
- return Classification(result,if(result=="Other") "no matching rule" else "general rule or Android metadata")
+private fun classifyDetail(ctx:Context,a:IndexedApp):IndexResult {
+ val pkg=a.intent.component?.packageName.orEmpty()
+ val meta=runCatching{ctx.packageManager.getApplicationInfo(pkg,0).category}.getOrDefault(-1)
+ return IndexRules.classify(pkg,a.label,meta,IndexDatabase.packages(ctx))
 }
 private fun classify(ctx:Context,a:IndexedApp)=classifyDetail(ctx,a).category
 @OptIn(ExperimentalFoundationApi::class)
@@ -74,7 +64,7 @@ private fun Modifier.weightForIndex()=this.fillMaxHeight()
 
 internal fun shareIndexAudit(ctx:Context,apps:List<IndexedApp>){
  val prefs=ctx.getSharedPreferences("index",0)
- val data=apps.joinToString("\n"){a->val pkg=a.intent.component?.packageName.orEmpty();val d=classifyDetail(ctx,a);val meta=runCatching{ctx.packageManager.getApplicationInfo(pkg,0).category}.getOrDefault(-1);listOf(a.label,pkg,meta.toString(),d.category,d.rule,prefs.getString("cat:"+pkg,"").orEmpty()).joinToString(" | ")}
+ val data=apps.joinToString("\n"){a->val pkg=a.intent.component?.packageName.orEmpty();val d=classifyDetail(ctx,a);val meta=runCatching{ctx.packageManager.getApplicationInfo(pkg,0).category}.getOrDefault(-1);listOf(a.label,pkg,meta.toString(),d.category,d.rule,d.confidence,prefs.getString("cat:"+pkg,"").orEmpty()).joinToString(" | ")}
  ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,data),"Share installed app audit"))
 }
 @Composable internal fun LauncherSettings(ctx:Context,motion:Boolean,onMotion:(Boolean)->Unit,open:(String)->Unit){
@@ -84,9 +74,10 @@ internal fun shareIndexAudit(ctx:Context,apps:List<IndexedApp>){
  Card(Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp)){Text("App library",fontSize=20.sp);Text("Display layout");listOf("Compact","Comfortable","List").forEach{v->Row(Modifier.fillMaxWidth().clickable{layout=v;prefs.edit().putString("layout",v).apply()},verticalAlignment=Alignment.CenterVertically){RadioButton(selected=layout==v,onClick={layout=v;prefs.edit().putString("layout",v).apply()});Text(v)}}}}
  var contextEnabled by remember{mutableStateOf(ctx.getSharedPreferences("nex",0).getBoolean("context",true))}
  Card(Modifier.fillMaxWidth()){Row(Modifier.padding(16.dp),verticalAlignment=Alignment.CenterVertically){Text("Context strip",Modifier.weight(1f));Switch(contextEnabled,{contextEnabled=it;ctx.getSharedPreferences("nex",0).edit().putBoolean("context",it).apply()})}}
+ Card(Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp)){Text("Context sources",fontSize=20.sp);listOf("battery" to "Battery warnings","storage" to "Storage warnings","calendar" to "Calendar events","notifications" to "Active notifications","alarm" to "Next alarm").forEach{(key,label)->var enabled by remember{mutableStateOf(ctx.getSharedPreferences("nex",0).getBoolean("context_"+key,true))};Row(verticalAlignment=Alignment.CenterVertically){Text(label,Modifier.weight(1f));Switch(enabled,{enabled=it;ctx.getSharedPreferences("nex",0).edit().putBoolean("context_"+key,it).apply()})}}}}
  Card(Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp)){Text("Appearance",fontSize=20.sp);Row(verticalAlignment=Alignment.CenterVertically){Text("Core motion",Modifier.weight(1f));Switch(motion,onMotion)}}}
  Card(Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp)){Text("Connected services",fontSize=20.sp);TextButton(onClick={open("sources")}){Text("Weather location")}}}
- Card(Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp)){Text("About NEX//OS",fontSize=20.sp);Text("SYNAPSE / 0.5.6-b · Apache 2.0")}}
+ Card(Modifier.fillMaxWidth()){Column(Modifier.padding(16.dp)){Text("About NEX//OS",fontSize=20.sp);Text("SYNAPSE / 0.5.6-c · Apache 2.0")}}
  TextButton(onClick={open("system")}){Text("Back to Device Core")}
  }
 }
