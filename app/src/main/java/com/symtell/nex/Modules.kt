@@ -12,7 +12,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -22,7 +21,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
@@ -104,7 +102,6 @@ internal fun IndexPanel(
         )
     }
     var revision by remember { mutableIntStateOf(0) }
-    var filter by remember { mutableStateOf("All") }
     val layout =
         prefs.getString("layout", if (prefs.getBoolean("grid", true)) "Comfortable" else "List")
     val grid = layout != "List"
@@ -130,40 +127,30 @@ internal fun IndexPanel(
                 !prefs.getBoolean("hidden:" + it.intent.component?.flattenToString(), false)
         }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "${visibleApps.size} applications",
-                color = Mist,
-                fontSize = 12.sp,
-                modifier = Modifier.weight(1f),
-            )
-            TextButton(onClick = { adding = true }) { Text("Add category") }
-            TextButton(onClick = { showHidden = !showHidden }) {
-                Text(if (showHidden) "Hide hidden" else "Show hidden")
-            }
-        }
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(tabs.size) { i ->
-                val selected = pager.currentPage == i
-                Column(
-                    Modifier.heightIn(min = 48.dp)
-                        .clickable { scope.launch { pager.animateScrollToPage(i) } }
-                        .padding(horizontal = 10.dp, vertical = 8.dp)
-                ) {
-                    Text(
-                        tabs[i],
-                        color = if (selected) Cyan else Color(0xFFCEDDE5),
-                        fontSize = 14.sp,
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Box(
-                        Modifier.width(32.dp)
-                            .height(2.dp)
-                            .background(if (selected) Cyan else Color.Transparent)
-                    )
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val stacked =
+                maxWidth.value / androidx.compose.ui.platform.LocalDensity.current.fontScale < 340f
+            Column {
+                if (stacked) Caption("${visibleApps.size} applications")
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    if (!stacked)
+                        Caption("${visibleApps.size} applications", modifier = Modifier.weight(1f))
+                    TextButton(
+                        modifier = if (stacked) Modifier.weight(1f) else Modifier,
+                        onClick = { adding = true },
+                    ) {
+                        Text("Add category")
+                    }
+                    TextButton(
+                        modifier = if (stacked) Modifier.weight(1f) else Modifier,
+                        onClick = { showHidden = !showHidden },
+                    ) {
+                        Text(if (showHidden) "Hide hidden" else "Show hidden")
+                    }
                 }
             }
         }
+        NexTabs(tabs, pager.currentPage) { i -> scope.launch { pager.animateScrollToPage(i) } }
         HorizontalDivider(color = Line)
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val columns =

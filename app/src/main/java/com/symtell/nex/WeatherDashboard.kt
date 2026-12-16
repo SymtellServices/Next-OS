@@ -23,6 +23,7 @@ private fun stamp(time: Long) =
     DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(time))
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 internal fun WeatherDashboard(state: PulseState, now: Long, eco: String, settings: () -> Unit) {
     val data = state.forecast
     val age = now - state.lastSuccess
@@ -126,7 +127,7 @@ internal fun WeatherDashboard(state: PulseState, now: Long, eco: String, setting
                     )
                 Caption(state.status)
                 state.errors.forEach { Caption(it, Amber) }
-                Row(Modifier.horizontalScroll(rememberScrollState())) {
+                FlowRow(Modifier.fillMaxWidth()) {
                     if (state.latitude.isNotBlank())
                         TextButton(enabled = !state.busy, onClick = { state.request() }) {
                             Text("Refresh")

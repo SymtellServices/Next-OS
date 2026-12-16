@@ -342,9 +342,12 @@ internal fun CoreDashboard(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         NexCard {
-            Caption(
-                "Uptime ${d.uptime/60}h ${d.uptime%60}m  ·  ${if(d.charging)"Charging" else "On battery"}"
-            )
+            val power = when {
+                d.charging -> "Charging"
+                d.battery < 0 -> "Power unavailable"
+                else -> "On battery"
+            }
+            Caption("Uptime ${d.uptime / 60}h ${d.uptime % 60}m  ·  $power")
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Gauge(
                     "Battery",
@@ -368,9 +371,22 @@ internal fun CoreDashboard(
                 inspect(4)
             }
             Section(d.network)
-            Row {
-                Box(Modifier.weight(1f)) { LinkRow("Download", speed(d.rx)) { inspect(2) } }
-                Box(Modifier.weight(1f)) { LinkRow("Upload", speed(d.tx), Violet) { inspect(3) } }
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                if (
+                    maxWidth.value / androidx.compose.ui.platform.LocalDensity.current.fontScale <
+                        300f
+                )
+                    Column {
+                        LinkRow("Download", speed(d.rx)) { inspect(2) }
+                        LinkRow("Upload", speed(d.tx), Violet) { inspect(3) }
+                    }
+                else
+                    Row {
+                        Box(Modifier.weight(1f)) { LinkRow("Download", speed(d.rx)) { inspect(2) } }
+                        Box(Modifier.weight(1f)) {
+                            LinkRow("Upload", speed(d.tx), Violet) { inspect(3) }
+                        }
+                    }
             }
         }
         LinkRow("Launcher settings", "Home, INDEX and connected services") { open("settings") }

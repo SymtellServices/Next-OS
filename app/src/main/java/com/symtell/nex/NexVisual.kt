@@ -2,6 +2,8 @@ package com.symtell.nex
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CutCornerShape
@@ -13,8 +15,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.layout.onPlaced
-import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.*
@@ -214,22 +214,21 @@ internal fun Choice(
 
 @Composable
 internal fun NexTabs(labels: List<String>, selected: Int, select: (Int) -> Unit) {
-    val scroll = rememberScrollState()
-    val bounds = remember(labels) { mutableStateMapOf<Int, IntRange>() }
-    LaunchedEffect(selected, bounds[selected], scroll.viewportSize) {
-        val tab = bounds[selected] ?: return@LaunchedEffect
-        if (tab.first < scroll.value) scroll.scrollTo(tab.first)
-        else if (tab.last > scroll.value + scroll.viewportSize)
-            scroll.scrollTo(tab.last - scroll.viewportSize)
+    val scroll = rememberLazyListState()
+    LaunchedEffect(selected, labels) {
+        if (selected in labels.indices) {
+            val info = scroll.layoutInfo
+            val item = info.visibleItemsInfo.firstOrNull { it.index == selected }
+            if (item == null || item.offset < 0 || item.offset + item.size > info.viewportEndOffset)
+                scroll.scrollToItem(selected)
+        }
     }
-    Row(Modifier.fillMaxWidth().horizontalScroll(scroll)) {
-        labels.forEachIndexed { i, label ->
+    LazyRow(Modifier.fillMaxWidth(), state = scroll) {
+        items(labels.size) { i ->
+            val label = labels[i]
             val active = i == selected
             Box(
-                Modifier.onPlaced { c ->
-                        val x = c.positionInParent().x.toInt()
-                        bounds[i] = x..x + c.size.width
-                    }
+                Modifier.widthIn(min = 48.dp)
                     .selectable(active, role = Role.Tab) { select(i) }
                     .heightIn(min = 50.dp)
                     .background(if (active) Cyan.copy(.08f) else Color.Transparent),
