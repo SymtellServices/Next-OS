@@ -40,12 +40,14 @@ internal fun WeatherDashboard(state: PulseState, now: Long, eco: String, setting
                     .drawWithCache {
                         val sun = Offset(size.width * .86f, size.height * .26f)
                         val hue =
-                            when (data?.condition) {
-                                0,
-                                1 -> Amber
-                                in 51..99 -> Violet
-                                else -> Cyan
-                            }
+                            if (data?.daylight == false) Violet
+                            else
+                                when (data?.condition) {
+                                    0,
+                                    1 -> Amber
+                                    in 51..99 -> Violet
+                                    else -> Cyan
+                                }
                         val sky =
                             Brush.radialGradient(
                                 listOf(hue.copy(.22f), Color.Transparent),
@@ -68,6 +70,35 @@ internal fun WeatherDashboard(state: PulseState, now: Long, eco: String, setting
                             }
                         onDrawBehind {
                             drawRect(sky)
+                            if (data?.daylight == false) {
+                                for (i in 0..32) {
+                                    val p =
+                                        Offset(
+                                            size.width * ((17 * i) % 41) / 41f,
+                                            size.height * ((31 * i) % 37) / 96f,
+                                        )
+                                    drawCircle(Ice.copy(.2f + (i % 3) * .1f), .9.dp.toPx(), p)
+                                }
+                            }
+                            if (data?.condition in 51..99) {
+                                for (i in 0..30) {
+                                    val p =
+                                        Offset(
+                                            size.width * (.48f + ((17 * i) % 41) / 82f),
+                                            size.height * ((31 * i) % 37) / 100f,
+                                        )
+                                    if (data?.condition in 71..77 || data?.condition in 85..86)
+                                        drawCircle(Ice.copy(.32f), 1.5.dp.toPx(), p)
+                                    else
+                                        drawLine(
+                                            Cyan.copy(.2f),
+                                            p,
+                                            p + Offset(-4.dp.toPx(), 11.dp.toPx()),
+                                            1.dp.toPx(),
+                                        )
+                                }
+                            }
+
                             paths.forEach {
                                 drawPath(
                                     it,
@@ -97,6 +128,15 @@ internal fun WeatherDashboard(state: PulseState, now: Long, eco: String, setting
                         data.condition?.let { WeatherMark(it, data.daylight) }
                     }
                     Text(condition(data.condition), style = MaterialTheme.typography.titleLarge)
+                    data.observed?.let {
+                        val local = java.time.Instant.ofEpochMilli(it).atZone(data.zone)
+                        Caption(
+                            "Conditions · " +
+                                local.format(
+                                    java.time.format.DateTimeFormatter.ofPattern("MMM d · HH:mm z")
+                                )
+                        )
+                    }
                     Caption(state.weather.substringAfter(" / ", "Daily range unavailable"), Cyan)
                     HorizontalDivider()
                     listOf(
@@ -178,7 +218,7 @@ internal fun WeatherDashboard(state: PulseState, now: Long, eco: String, setting
                         val h = day.high
                         if (l != null && h != null && min != null && max != null) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("${l.roundToInt()}°", color = Cyan)
+                                Text("${l.roundToInt()}${data.unit}", color = Cyan)
                                 Canvas(
                                     Modifier.weight(1f).padding(horizontal = 16.dp).height(22.dp)
                                 ) {
@@ -203,7 +243,7 @@ internal fun WeatherDashboard(state: PulseState, now: Long, eco: String, setting
                                         StrokeCap.Round,
                                     )
                                 }
-                                Text("${h.roundToInt()}°", color = Violet)
+                                Text("${h.roundToInt()}${data.unit}", color = Violet)
                             }
                         } else Caption("Range unavailable")
                     }

@@ -3,9 +3,6 @@ package com.symtell.nex
 import android.app.RemoteInput
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.os.Bundle
 import androidx.activity.compose.BackHandler
@@ -13,8 +10,6 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
@@ -28,25 +23,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
-import org.json.JSONArray
 
 @Composable
 internal fun AppIcon(icon: Drawable, modifier: Modifier = Modifier) {
-    val image =
-        remember(icon) {
-            val bitmap = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
-            val old = Rect(icon.bounds)
-            icon.setBounds(0, 0, 96, 96)
-            icon.draw(Canvas(bitmap))
-            icon.bounds = old
-            bitmap.asImageBitmap()
-        }
+    val image = remember(icon) { nativeBitmap(icon, 96).asImageBitmap() }
     Image(bitmap = image, contentDescription = null, modifier = modifier)
 }
 
-internal data class IndexedApp(val label: String, val intent: Intent, val icon: Drawable)
-
-private val baseCategories =
+internal val baseCategories =
     listOf(
         "Communication",
         "Social",
@@ -74,323 +58,6 @@ private val baseCategories =
         "Other",
     )
 
-private fun classifyDetail(ctx: Context, a: IndexedApp): IndexResult {
-    val pkg = a.intent.component?.packageName.orEmpty()
-    val meta =
-        runCatching { ctx.packageManager.getApplicationInfo(pkg, 0).category }.getOrDefault(-1)
-    return IndexRules.classify(pkg, a.label, meta, IndexDatabase.packages(ctx))
-}
-
-private fun classify(ctx: Context, a: IndexedApp) = classifyDetail(ctx, a).category
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-internal fun IndexPanel(
-    ctx: Context,
-    apps: List<IndexedApp>,
-    query: String,
-    launch: (IndexedApp) -> Unit,
-) {
-    val prefs = remember { ctx.getSharedPreferences("index", 0) }
-    var custom by remember {
-        mutableStateOf(
-            runCatching {
-                    val a = JSONArray(prefs.getString("categories", "[]"))
-                    (0 until a.length()).map { a.getString(it) }
-                }
-                .getOrDefault(emptyList())
-        )
-    }
-    var revision by remember { mutableIntStateOf(0) }
-    val layout =
-        prefs.getString("layout", if (prefs.getBoolean("grid", true)) "Comfortable" else "List")
-    val grid = layout != "List"
-    var edit by remember { mutableStateOf<IndexedApp?>(null) }
-    var adding by remember { mutableStateOf(false) }
-    var name by remember { mutableStateOf("") }
-    var showHidden by remember { mutableStateOf(false) }
-    val categories = (baseCategories + custom).distinct()
-    val classified =
-        remember(apps, revision) {
-            apps.associateWith {
-                prefs.getString("cat:" + it.intent.component?.packageName, null)
-                    ?: classify(ctx, it)
-            }
-        }
-    val tabs =
-        listOf("All") + categories.filter { c -> classified.values.any { it == c } || c in custom }
-    val pager = rememberPagerState(pageCount = { tabs.size })
-    val scope = rememberCoroutineScope()
-    val visibleApps =
-        apps.filter {
-            showHidden ||
-                !prefs.getBoolean("hidden:" + it.intent.component?.flattenToString(), false)
-        }
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val stacked =
-                maxWidth.value / androidx.compose.ui.platform.LocalDensity.current.fontScale < 340f
-            Column {
-                if (stacked) Caption("${visibleApps.size} applications")
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    if (!stacked)
-                        Caption("${visibleApps.size} applications", modifier = Modifier.weight(1f))
-                    TextButton(
-                        modifier = if (stacked) Modifier.weight(1f) else Modifier,
-                        onClick = { adding = true },
-                    ) {
-                        Text("Add category")
-                    }
-                    TextButton(
-                        modifier = if (stacked) Modifier.weight(1f) else Modifier,
-                        onClick = { showHidden = !showHidden },
-                    ) {
-                        Text(if (showHidden) "Hide hidden" else "Show hidden")
-                    }
-                }
-            }
-        }
-        NexTabs(tabs, pager.currentPage) { i -> scope.launch { pager.animateScrollToPage(i) } }
-        HorizontalDivider(color = Line)
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            val columns =
-                (maxWidth.value / (if (layout == "Compact") 70f else 88f)).toInt().coerceIn(2, 7)
-            HorizontalPager(
-                state = pager,
-                modifier = Modifier.fillMaxSize(),
-                userScrollEnabled = query.isBlank(),
-            ) { i ->
-                val category = tabs.getOrElse(i) { "All" }
-                val shown =
-                    visibleApps.filter {
-                        it.label.contains(query, true) &&
-                            (query.isNotBlank() || category == "All" || classified[it] == category)
-                    }
-                LazyColumn(
-                    Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    item {
-                        Text(
-                            if (query.isNotBlank()) "Search / ${shown.size}"
-                            else "$category / ${shown.size}",
-                            color = Mist,
-                            fontSize = 12.sp,
-                            modifier = Modifier.padding(6.dp),
-                        )
-                    }
-                    items(shown.chunked(if (grid) columns else 1)) { row ->
-                        Row(Modifier.fillMaxWidth()) {
-                            row.forEach { a ->
-                                if (grid) {
-                                    Column(
-                                        Modifier.weight(1f)
-                                            .combinedClickable(
-                                                onClick = { launch(a) },
-                                                onLongClick = { edit = a },
-                                            )
-                                            .padding(vertical = 8.dp, horizontal = 3.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                    ) {
-                                        AppIcon(
-                                            a.icon,
-                                            Modifier.size(if (layout == "Compact") 36.dp else 46.dp),
-                                        )
-                                        Spacer(Modifier.height(5.dp))
-                                        Text(
-                                            a.label,
-                                            color = Ice,
-                                            fontSize = 12.sp,
-                                            maxLines = 2,
-                                            overflow =
-                                                androidx.compose.ui.text.style.TextOverflow
-                                                    .Ellipsis,
-                                            textAlign =
-                                                androidx.compose.ui.text.style.TextAlign.Center,
-                                            modifier = Modifier.heightIn(min = 36.dp).fillMaxWidth(),
-                                        )
-                                    }
-                                } else {
-                                    Row(
-                                        Modifier.fillMaxWidth()
-                                            .combinedClickable(
-                                                onClick = { launch(a) },
-                                                onLongClick = { edit = a },
-                                            )
-                                            .padding(10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        AppIcon(a.icon, Modifier.size(38.dp))
-                                        Spacer(Modifier.width(12.dp))
-                                        Text(a.label, color = Ice, fontSize = 14.sp, maxLines = 2)
-                                    }
-                                }
-                            }
-                            if (grid) repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
-                        }
-                    }
-                    if (shown.isEmpty())
-                        item {
-                            Text(
-                                "No applications",
-                                color = Mist,
-                                modifier = Modifier.padding(16.dp),
-                            )
-                        }
-                }
-            }
-        }
-    }
-    edit?.let { a ->
-        AlertDialog(
-            onDismissRequest = { edit = null },
-            title = { Text(a.label) },
-            text = {
-                Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
-                    TextButton(
-                        onClick = {
-                            val q = ctx.getSharedPreferences("quicklink", 0)
-                            val key = a.intent.component?.flattenToString().orEmpty()
-                            val pins =
-                                q.getString("pins", "").orEmpty().split("|").filter {
-                                    it.isNotBlank()
-                                }
-                            if (key.isNotBlank())
-                                q.edit()
-                                    .putString("pins", (pins + key).distinct().joinToString("|"))
-                                    .apply()
-                            edit = null
-                        }
-                    ) {
-                        Text("Pin to QUICKLINK")
-                    }
-                    TextButton(
-                        onClick = {
-                            val key = "hidden:" + a.intent.component?.flattenToString()
-                            prefs.edit().putBoolean(key, !prefs.getBoolean(key, false)).apply()
-                            revision++
-                            edit = null
-                        }
-                    ) {
-                        Text(
-                            if (
-                                prefs.getBoolean(
-                                    "hidden:" + a.intent.component?.flattenToString(),
-                                    false,
-                                )
-                            )
-                                "Unhide application"
-                            else "Hide application"
-                        )
-                    }
-                    TextButton(
-                        onClick = {
-                            runCatching {
-                                ctx.startActivity(
-                                    Intent(
-                                        android.provider.Settings
-                                            .ACTION_APPLICATION_DETAILS_SETTINGS,
-                                        android.net.Uri.parse(
-                                            "package:" + a.intent.component?.packageName
-                                        ),
-                                    )
-                                )
-                            }
-                            edit = null
-                        }
-                    ) {
-                        Text("App information")
-                    }
-                    TextButton(
-                        onClick = {
-                            runCatching {
-                                ctx.startActivity(
-                                    Intent(
-                                        Intent.ACTION_DELETE,
-                                        android.net.Uri.parse(
-                                            "package:" + a.intent.component?.packageName
-                                        ),
-                                    )
-                                )
-                            }
-                            edit = null
-                        }
-                    ) {
-                        Text("Uninstall (Android confirmation)")
-                    }
-                    Text("Change category")
-                    (listOf("Automatic") + categories).forEach { c ->
-                        TextButton(
-                            onClick = {
-                                val key = "cat:" + a.intent.component?.packageName
-                                val e = prefs.edit()
-                                if (c == "Automatic") e.remove(key) else e.putString(key, c)
-                                e.apply()
-                                revision++
-                                edit = null
-                            }
-                        ) {
-                            Text(c)
-                        }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { edit = null }) { Text("Cancel") } },
-        )
-    }
-    if (adding)
-        AlertDialog(
-            onDismissRequest = { adding = false },
-            title = { Text("New category") },
-            text = { OutlinedTextField(name, { name = it }, singleLine = true) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        if (name.isNotBlank() && name.trim() !in categories) {
-                            custom = custom + name.trim()
-                            prefs
-                                .edit()
-                                .putString("categories", JSONArray(custom).toString())
-                                .apply()
-                        }
-                        name = ""
-                        adding = false
-                    }
-                ) {
-                    Text("Save")
-                }
-            },
-        )
-}
-
-internal fun shareIndexAudit(ctx: Context, apps: List<IndexedApp>) {
-    val prefs = ctx.getSharedPreferences("index", 0)
-    val data =
-        apps.joinToString("\n") { a ->
-            val pkg = a.intent.component?.packageName.orEmpty()
-            val d = classifyDetail(ctx, a)
-            val meta =
-                runCatching { ctx.packageManager.getApplicationInfo(pkg, 0).category }
-                    .getOrDefault(-1)
-            listOf(
-                    a.label,
-                    pkg,
-                    meta.toString(),
-                    d.category,
-                    d.rule,
-                    d.confidence,
-                    prefs.getString("cat:" + pkg, "").orEmpty(),
-                )
-                .joinToString(" | ")
-        }
-    ctx.startActivity(
-        Intent.createChooser(
-            Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, data),
-            "Share installed app audit",
-        )
-    )
-}
-
 @Composable
 internal fun TerminalPanel(
     s: SynapseState,
@@ -399,14 +66,22 @@ internal fun TerminalPanel(
     summary: String,
 ) {
     var command by remember { mutableStateOf("") }
-    var result by remember { mutableStateOf("Type help to list local commands.") }
+    val transcript = remember { mutableStateListOf<Pair<String, String>>() }
+    val outputScroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
     fun execute() {
         val c = command.trim()
-        result =
+        if (c.isBlank()) return
+        command = ""
+        if (c == "clear") {
+            transcript.clear()
+            return
+        }
+        val result =
             when {
                 c == "status" -> summary
                 c == "help" ->
-                    "status\napps <query>\nnexus\nprivacy\nprofile <name>\n\n" +
+                    "clear\nstatus\napps <query>\nnexus\nprivacy\nprofile <name>\n\n" +
                         profiles.joinToString("  /  ")
                 c.startsWith("apps ") -> {
                     search(c.substringAfter(' '))
@@ -425,34 +100,77 @@ internal fun TerminalPanel(
                 }
                 else -> "Unknown command. Type help."
             }
+        if (result.isNotEmpty()) {
+            if (transcript.size >= 20) transcript.removeAt(0)
+            transcript.add(c to result)
+            scope.launch {
+                withFrameNanos {}
+                outputScroll.scrollTo(outputScroll.maxValue)
+            }
+        }
     }
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        Modifier.fillMaxSize()
+            .background(androidx.compose.ui.graphics.Color(0xFF02070C))
+            .padding(horizontal = 12.dp)
     ) {
-        NexCard(tint = Mint) {
-            Text("LOCAL  /  ${s.profile}", fontFamily = Mono, color = Mint)
-            HorizontalDivider()
-            Text(result, Modifier.heightIn(min = 90.dp), fontFamily = Mono, fontSize = 14.sp)
-            OutlinedTextField(
-                command,
-                { command = it },
-                label = { Text("Command") },
-                prefix = { Text("› ", color = Mint) },
-                textStyle = TextStyle(fontFamily = Mono, color = Ice, fontSize = 16.sp),
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                keyboardActions = KeyboardActions(onGo = { execute() }),
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "LOCAL  /  ${s.profile}",
+                Modifier.weight(1f),
+                fontFamily = Mono,
+                color = Mint,
+                fontSize = 14.sp,
             )
-            Row(Modifier.horizontalScroll(rememberScrollState())) {
-                listOf("help", "status", "apps ", "profile ", "nexus").forEach { cmd ->
-                    TextButton(onClick = { command = cmd }) { Text(cmd, fontFamily = Mono) }
-                }
-            }
-            Button(onClick = ::execute) { Text("Execute") }
+            TextButton(onClick = { transcript.clear() }) { Text("Clear", fontFamily = Mono) }
         }
-        Caption("Commands control the launcher locally. Shizuku actions are separate in NEXUS.")
+        HorizontalDivider(color = Line)
+        Column(
+            Modifier.weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(outputScroll)
+                .padding(vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (transcript.isEmpty())
+                Text(
+                    "Type help for commands. This session stays in memory.",
+                    fontFamily = Mono,
+                    color = Mist,
+                    fontSize = 14.sp,
+                )
+            transcript.forEach { (cmd, response) ->
+                Text("nex › $cmd", fontFamily = Mono, color = Mint, fontSize = 14.sp)
+                Text(response, fontFamily = Mono, color = Ice, fontSize = 14.sp)
+            }
+        }
+        HorizontalDivider(color = Line)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("› ", fontFamily = Mono, color = Mint)
+            androidx.compose.foundation.text.BasicTextField(
+                command,
+                { command = it.take(256) },
+                Modifier.weight(1f).padding(vertical = 12.dp),
+                textStyle = TextStyle(fontFamily = Mono, color = Ice, fontSize = 16.sp),
+                singleLine = true,
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(Mint),
+                keyboardOptions =
+                    KeyboardOptions(imeAction = ImeAction.Go, autoCorrectEnabled = false),
+                keyboardActions = KeyboardActions(onGo = { execute() }),
+                decorationBox = { field ->
+                    Box {
+                        if (command.isEmpty()) Text("Command", fontFamily = Mono, color = Mist)
+                        field()
+                    }
+                },
+            )
+            TextButton(onClick = ::execute) { Text("Run", fontFamily = Mono) }
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState())) {
+            listOf("help", "status", "apps ", "profile ", "nexus", "privacy").forEach { cmd ->
+                TextButton(onClick = { command = cmd }) { Text(cmd, fontFamily = Mono) }
+            }
+        }
     }
 }
 
@@ -474,6 +192,7 @@ internal fun notificationsAllowed(ctx: Context) =
             } == true
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 internal fun SignalPanel(ctx: Context, privacy: Boolean, visible: Boolean) {
     if (privacy) {
         NexCard { Text("Notifications hidden in Privacy profile") }
@@ -500,7 +219,8 @@ internal fun SignalPanel(ctx: Context, privacy: Boolean, visible: Boolean) {
         }
         return
     }
-    val entries = NoticeStream.entries.toList()
+    val entries = NoticeStream.entries.sortedByDescending { it.time }
+    val groups = entries.groupBy { NoticeStream.active[it.link]?.packageName ?: it.link }
     LazyColumn(
         Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -512,94 +232,108 @@ internal fun SignalPanel(ctx: Context, privacy: Boolean, visible: Boolean) {
                 else "${entries.size} active notifications"
             )
         }
-        items(entries, key = { it.link }) { item ->
-            val sbn = NoticeStream.active[item.link]
-            var expanded by remember { mutableStateOf(false) }
-            val name = item.title.substringBefore(": ")
-            val title = item.title.substringAfter(": ", "")
-            val icon =
-                remember(sbn) {
-                    sbn?.let {
-                        runCatching { ctx.packageManager.getApplicationIcon(it.packageName) }
-                            .getOrNull()
-                    }
-                }
-            var feedback by remember(item) { mutableStateOf("") }
-            fun perform(action: () -> Unit) {
-                feedback = if (runCatching(action).isFailure) "Action unavailable" else ""
-            }
-            NexCard(
-                Modifier.clickable(onClickLabel = if (expanded) "Collapse" else "Expand") {
-                    expanded = !expanded
-                },
-                if (expanded) Violet else Cyan,
-            ) {
+        groups.forEach { (pkg, group) ->
+            item("app/" + pkg) {
                 Row(
+                    Modifier.fillMaxWidth().padding(top = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    if (icon != null) AppIcon(icon, Modifier.size(28.dp))
+                    val icon =
+                        remember(pkg) {
+                            runCatching { ctx.packageManager.getApplicationIcon(pkg) }.getOrNull()
+                        }
+                    if (icon != null) AppIcon(icon, Modifier.size(30.dp))
                     Text(
-                        name,
+                        group.first().source.ifBlank { pkg },
                         Modifier.weight(1f),
                         color = Cyan,
-                        style = MaterialTheme.typography.labelLarge,
+                        style = MaterialTheme.typography.titleMedium,
                     )
-                    Caption(
-                        java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT)
-                            .format(java.util.Date(item.time))
-                    )
+                    Caption(group.size.toString())
                 }
-                if (title.isNotBlank()) Text(title, style = MaterialTheme.typography.titleMedium)
-                Text(
-                    item.detail.ifBlank { "Content unavailable" },
-                    maxLines = if (expanded) Int.MAX_VALUE else 2,
-                    overflow = TextOverflow.Ellipsis,
-                    color = Mist,
-                )
-                Row(Modifier.horizontalScroll(rememberScrollState())) {
-                    sbn?.notification?.contentIntent?.let { intent ->
-                        TextButton(onClick = { perform { intent.send() } }) { Text("Open") }
+            }
+            items(group, key = { it.link }) { item ->
+                val sbn = NoticeStream.active[item.link]
+                var expanded by remember { mutableStateOf(false) }
+                val title = item.title.removePrefix(item.source + ": ")
+                var feedback by remember(item) { mutableStateOf("") }
+                fun perform(action: () -> Unit) {
+                    feedback = if (runCatching(action).isFailure) "Action unavailable" else ""
+                }
+                NexCard(
+                    Modifier.clickable(onClickLabel = if (expanded) "Collapse" else "Expand") {
+                        expanded = !expanded
+                    },
+                    if (expanded) Violet else Cyan,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            title.ifBlank { "Notification" },
+                            Modifier.weight(1f),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Caption(
+                            java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT)
+                                .format(java.util.Date(item.time))
+                        )
                     }
-                    if (sbn?.isClearable == true)
-                        TextButton(
-                            onClick = {
-                                perform { NoticeStream.service?.cancelNotification(item.link) }
-                            }
-                        ) {
-                            Text("Dismiss")
+
+                    Text(
+                        item.detail.ifBlank { "Content unavailable" },
+                        maxLines = if (expanded) Int.MAX_VALUE else 2,
+                        overflow = TextOverflow.Ellipsis,
+                        color = Mist,
+                    )
+                    androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth()) {
+                        sbn?.notification?.contentIntent?.let { intent ->
+                            TextButton(onClick = { perform { intent.send() } }) { Text("Open") }
                         }
-                    TextButton(onClick = { expanded = !expanded }) {
-                        Text(if (expanded) "Less" else "More")
+                        if (sbn?.isClearable == true)
+                            TextButton(
+                                onClick = {
+                                    perform { NoticeStream.service?.cancelNotification(item.link) }
+                                }
+                            ) {
+                                Text("Dismiss")
+                            }
+                        TextButton(onClick = { expanded = !expanded }) {
+                            Text(if (expanded) "Less" else "More")
+                        }
                     }
-                }
-                if (expanded)
-                    sbn?.notification?.actions?.forEach { action ->
-                        val inputs = action.remoteInputs
-                        var reply by remember(item, action) { mutableStateOf("") }
-                        if (!inputs.isNullOrEmpty())
-                            OutlinedTextField(reply, { reply = it }, label = { Text("Reply") })
-                        TextButton(
-                            onClick = {
-                                perform {
-                                    if (inputs.isNullOrEmpty()) action.actionIntent.send()
-                                    else {
-                                        val intent = Intent()
-                                        val bundle = Bundle()
-                                        inputs.forEach {
-                                            bundle.putCharSequence(it.resultKey, reply)
+                    if (expanded && !sbn?.notification?.actions.isNullOrEmpty())
+                        HorizontalDivider(color = Line)
+                    if (expanded)
+                        sbn?.notification?.actions?.forEach { action ->
+                            val inputs = action.remoteInputs
+                            var reply by remember(item, action) { mutableStateOf("") }
+                            if (!inputs.isNullOrEmpty())
+                                OutlinedTextField(reply, { reply = it }, label = { Text("Reply") })
+                            TextButton(
+                                onClick = {
+                                    perform {
+                                        if (inputs.isNullOrEmpty()) action.actionIntent.send()
+                                        else {
+                                            val intent = Intent()
+                                            val bundle = Bundle()
+                                            inputs.forEach {
+                                                bundle.putCharSequence(it.resultKey, reply)
+                                            }
+                                            RemoteInput.addResultsToIntent(inputs, intent, bundle)
+                                            action.actionIntent.send(ctx, 0, intent)
+                                            reply = ""
                                         }
-                                        RemoteInput.addResultsToIntent(inputs, intent, bundle)
-                                        action.actionIntent.send(ctx, 0, intent)
-                                        reply = ""
                                     }
                                 }
+                            ) {
+                                Text(action.title.toString())
                             }
-                        ) {
-                            Text(action.title.toString())
                         }
-                    }
-                if (feedback.isNotBlank()) Caption(feedback, Amber)
+                    if (feedback.isNotBlank()) Caption(feedback, Amber)
+                }
             }
         }
     }
@@ -661,13 +395,17 @@ internal fun LauncherSettings(
                                 }
                             }
                     }
-                    "App library" ->
+                    "App library" -> {
                         listOf("Compact", "Comfortable", "List").forEach { v ->
                             Choice(v, layout == v, Modifier.fillMaxWidth()) {
                                 layout = v
                                 prefs.edit().putString("layout", v).apply()
                             }
                         }
+                        LinkRow("Open INDEX", "Options for Quick Access, order and usage history") {
+                            open("apps")
+                        }
+                    }
                     "Appearance" -> {
                         NexSwitch("Core motion", motion, onMotion)
                         Caption("Follows Android reduced motion, power saver and thermal limits.")
@@ -734,9 +472,8 @@ internal fun Diagnostics(
     pulse: PulseState,
     visible: Boolean,
     open: (String) -> Unit,
-    audit: () -> Unit,
+    componentCount: Int?,
 ) {
-    var confirm by remember { mutableStateOf(false) }
     val home =
         remember(visible) {
             ctx.packageManager
@@ -785,18 +522,11 @@ internal fun Diagnostics(
             }
             LinkRow("Manage sources") { open("sources") }
         }
-        LinkRow("Share INDEX audit", "Review privacy details before sharing", Amber) {
-            confirm = true
+        LinkRow(
+            "INDEX",
+            componentCount?.let { "$it launchable components · local only" } ?: "Loading",
+        ) {
+            open("apps")
         }
     }
-    if (confirm)
-        Confirm(
-            "Share installed app audit?",
-            "This includes application names, package IDs, categories and overrides. Only share with a trusted recipient.",
-            "Choose recipient",
-            { confirm = false },
-        ) {
-            confirm = false
-            audit()
-        }
 }

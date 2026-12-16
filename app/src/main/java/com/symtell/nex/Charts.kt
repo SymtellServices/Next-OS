@@ -56,6 +56,7 @@ internal fun Trace(
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Caption(number(top))
+            Caption(number((base + top) * .5f))
             Caption(number(base))
         }
         Canvas(
@@ -92,6 +93,10 @@ internal fun Trace(
                     drawLine(tint, a, b, 2.dp.toPx(), StrokeCap.Round)
                 }
                 drawCircle(tint, 1.7.dp.toPx(), b)
+            }
+            for (i in 1..3) {
+                val x = size.width * i / 4
+                drawLine(Line.copy(.6f), Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
             }
             val p = point(selected)
             drawLine(Ice.copy(.7f), Offset(p.x, 0f), Offset(p.x, size.height), 1.dp.toPx())

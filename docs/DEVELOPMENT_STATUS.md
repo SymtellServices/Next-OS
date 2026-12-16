@@ -1,5 +1,5 @@
-# Status as of 2026-12-16
-Expected repository baseline Candidate G, 0.5.6-g build19. Reconstructed archive A–G inspected for file structure/build configuration; remote main not independently verified. Candidate H not implemented. User device validation is not universal compatibility or benchmark evidence.
+# Development status
+Main G is 0.5.6-g, build 19. H test baseline is commit 055f273 on candidate-h-immersion. I is an in-place test update on that same branch. Production approval is outstanding.
 
 | Candidate | Reported results | Notes |
 |---|---|---|
@@ -10,7 +10,7 @@ Expected repository baseline Candidate G, 0.5.6-g build19. Reconstructed archive
 | E | 27 pass, 2 skipped | Weather/location all 9 passed, search, hide/unhide, Agenda; app info/uninstall skipped |
 | F | 14 pass, 2 fail | Typography and INDEX frames rejected; HOME less cluttered, performance subjective pass |
 | G | 13 pass, 1 fail | Contrast, full-width INDEX, category swipes, layout, dock passed; weather presentation rejected |
+| H | 20/22 (90.9%) reported by owner | Surrounding touch and atmosphere failed. Owner also rejected INDEX navigation, layout and scrolling. |
+| I | Pending device validation | Adaptive Command Library, HOME response and supporting module changes. See TESTING.md. |
 
-G recording review: INDEX and contrast improved; HOME lacks atmosphere, notifications plain, weather underdeveloped, Core generic, graphs lack axes, diagnostics empty, settings conventional. Possible clipped content during PULSE transition needs verification. Font readable but lacks character. No reported G functional weather failure. Preserve G layout and behavior.
-
-Outstanding: professional fonts, procedural dimensional HOME, complete PULSE/Core/ECO/SYNAPSE/NEXUS/Settings/telemetry visual redesign, custom controls, theme-ready motion, full category management/database updates, native shortcuts, calendar selection, intelligent weather triggers, fresh coarse fix if needed, onboarding, backup/restore, accessibility and ECO audit. Some features may be partially implemented; inspect before duplicating. No verified battery benchmark or cross-device testing. No claim of release readiness.
+H introduced bundled typography, native procedural views, forecast and telemetry improvements and grouped settings. Keep those gains. Earlier acceptance of G category swipes is superseded. H test was distributed as build 19 with the immersiontest suffix. Build 20 was proposed. Candidate I debug is build 21. No battery benchmark or production readiness claim.

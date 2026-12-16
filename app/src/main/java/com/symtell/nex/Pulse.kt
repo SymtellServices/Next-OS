@@ -29,6 +29,7 @@ internal data class PulseItem(
     val link: String = "",
     val detail: String = "",
     val time: Long = System.currentTimeMillis(),
+    val source: String = "",
 )
 
 internal object NoticeStream {
@@ -94,7 +95,7 @@ class PulseNotifications : NotificationListenerService() {
         NoticeStream.entries.removeAll { it.link == sbn.key }
         NoticeStream.entries.add(
             0,
-            PulseItem("Notification", "$label: $title", sbn.key, body, sbn.postTime),
+            PulseItem("Notification", "$label: $title", sbn.key, body, sbn.postTime, label),
         )
     }
 }
@@ -195,7 +196,9 @@ internal class PulseState(ctx: Context, private val download: (String) -> String
     fun setUnits(value: Boolean) {
         if (value != celsius) {
             celsius = value
-            prefs.edit().putBoolean("celsius", value).apply()
+            forecast = forecast?.withUnits(value)
+            forecast?.let { weather = it.summary }
+            prefs.edit().putBoolean("celsius", value).putString("weather", weather).apply()
             request()
         }
     }
@@ -225,7 +228,7 @@ internal class PulseState(ctx: Context, private val download: (String) -> String
     var forecast by
         mutableStateOf(
             prefs.getString("forecast_v1", null)?.let {
-                runCatching { parseForecast(it) }.getOrNull()
+                runCatching { parseForecast(it).withUnits(celsius) }.getOrNull()
             }
         )
         private set
@@ -243,6 +246,13 @@ internal class PulseState(ctx: Context, private val download: (String) -> String
     private var handled = 0
     private var retryAfter = 0L
     private var failures = 0
+
+    fun nameCoordinates(lat: String, lon: String, name: String) {
+        if (latitude == lat && longitude == lon && name.isNotBlank()) {
+            placeName = name
+            prefs.edit().putString("place_name", name).apply()
+        }
+    }
 
     fun setLocation(
         lat: String,
@@ -341,8 +351,8 @@ internal class PulseState(ctx: Context, private val download: (String) -> String
                     raw to parseForecast(raw)
                 }
             if (generation != refresh) return
-            forecast = data
-            weather = data.summary
+            forecast = data.withUnits(celsius)
+            weather = requireNotNull(forecast).summary
             lastSuccess = System.currentTimeMillis()
             prefs
                 .edit()
@@ -496,6 +506,51 @@ private fun WeatherLocationPicker(state: PulseState, ctx: Context) {
         }
     Text("Weather location", color = Cyan)
     Text(state.placeName.ifBlank { "No named location" })
+    if (
+        validCoordinates(state.latitude, state.longitude) && android.location.Geocoder.isPresent()
+    ) {
+        Caption(
+            "Looking up a place name may send the saved coordinates to Android’s location provider."
+        )
+        TextButton(
+            enabled = !busy,
+            onClick = {
+                val lat = state.latitude
+                val lon = state.longitude
+                scope.launch {
+                    busy = true
+                    try {
+                        val name =
+                            withContext(Dispatchers.IO) {
+                                @Suppress("DEPRECATION")
+                                runCatching {
+                                        android.location
+                                            .Geocoder(ctx)
+                                            .getFromLocation(lat.toDouble(), lon.toDouble(), 1)
+                                            ?.firstOrNull()
+                                            ?.let {
+                                                listOfNotNull(
+                                                        it.locality ?: it.subAdminArea,
+                                                        it.adminArea,
+                                                        it.countryName,
+                                                    )
+                                                    .distinct()
+                                                    .joinToString(", ")
+                                            }
+                                    }
+                                    .getOrNull()
+                            }
+                        if (!name.isNullOrBlank()) state.nameCoordinates(lat, lon, name)
+                        message = if (name.isNullOrBlank()) "No place name available" else ""
+                    } finally {
+                        busy = false
+                    }
+                }
+            },
+        ) {
+            Text("Look up saved coordinates")
+        }
+    }
     Text(
         "Search sends the entered place to Open-Meteo. Saved coordinates go to Open-Meteo and, for US or unverified locations, the US National Weather Service.",
         fontSize = 12.sp,

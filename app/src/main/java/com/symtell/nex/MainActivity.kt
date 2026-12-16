@@ -10,16 +10,17 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -27,6 +28,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
@@ -35,11 +37,9 @@ import androidx.compose.ui.unit.sp
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     private var launcherVisible by mutableStateOf(false)
@@ -68,12 +68,6 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private data class AppEntry(
-    val label: String,
-    val intent: Intent,
-    val icon: android.graphics.drawable.Drawable,
-)
-
 private val pulsePages = listOf("comms", "agenda", "feeds")
 
 @Composable
@@ -84,26 +78,28 @@ private fun NexHome(homeRequest: Int, launcherVisible: Boolean) {
     val prefs = remember { ctx.getSharedPreferences("nex", 0) }
     var motion by remember { mutableStateOf(prefs.getBoolean("motion", true)) }
     var eco by remember { mutableStateOf(prefs.getString("eco", "Adaptive") ?: "Adaptive") }
-    var page by remember { mutableStateOf("home") }
-    var sourceParent by remember { mutableStateOf("settings") }
-    var metric by remember { mutableIntStateOf(0) }
+    var page by rememberSaveable { mutableStateOf("home") }
+    var sourceParent by rememberSaveable { mutableStateOf("settings") }
+    var metric by rememberSaveable { mutableIntStateOf(0) }
     var query by remember { mutableStateOf("") }
     var autoFocus by remember { mutableStateOf(false) }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
-    val device = rememberDevice(launcherVisible, page, eco, syn)
+    val device = rememberDevice(launcherVisible, page, eco, syn, motion)
     val visible = launcherVisible && device.interactive
     val privacy = syn.profile == "Privacy"
     val accent = profileColor(syn.profile)
     val canMove =
-        visible &&
-            page == "home" &&
-            motion &&
-            device.animations &&
-            eco != "Ultra Saver" &&
-            !device.constrained &&
-            device.battery > 20 &&
-            syn.profile !in listOf("Night", "Privacy", "Low power")
+        motionAllowed(
+            visible,
+            page == "home",
+            motion,
+            device.animations,
+            device.constrained,
+            device.battery,
+            syn.profile,
+            eco,
+        )
     fun open(destination: String) {
         keyboard?.hide()
         focusManager.clearFocus()
@@ -117,7 +113,7 @@ private fun NexHome(homeRequest: Int, launcherVisible: Boolean) {
         query = value
         autoFocus = true
     }
-    LaunchedEffect(homeRequest) { open("home") }
+    LaunchedEffect(homeRequest) { if (homeRequest > 0) open("home") }
     LaunchedEffect(Unit) {
         ctx.getSharedPreferences("synapse", 0).edit().remove("assistant").apply()
     }
@@ -125,31 +121,20 @@ private fun NexHome(homeRequest: Int, launcherVisible: Boolean) {
     LaunchedEffect(pulse.refresh, visible, eco, pulse.intervalMinutes, offline) {
         if (visible) pulse.refreshVisible(eco, offline)
     }
-    var apps by remember { mutableStateOf(emptyList<AppEntry>()) }
-    LaunchedEffect(page, visible) {
-        if (visible && (apps.isEmpty() || page == "apps"))
-            apps =
-                withContext(Dispatchers.IO) {
-                    val pm = ctx.packageManager
-                    pm.queryIntentActivities(
-                            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),
-                            0,
-                        )
-                        .filter { it.activityInfo.packageName != ctx.packageName }
-                        .map {
-                            AppEntry(
-                                it.loadLabel(pm).toString(),
-                                Intent(Intent.ACTION_MAIN)
-                                    .addCategory(Intent.CATEGORY_LAUNCHER)
-                                    .setClassName(it.activityInfo.packageName, it.activityInfo.name)
-                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                                it.loadIcon(pm),
-                            )
-                        }
-                        .sortedBy { it.label.lowercase() }
-                }
+    val library = remember { LibraryStore(ctx.applicationContext) }
+    val apps = rememberLibrary(visible)
+    val libraryState = rememberLazyGridState()
+    fun launch(app: LibraryApp) {
+        runCatching { ctx.startActivity(app.intent) }
+            .onSuccess {
+                if (!privacy) library.record(app.id)
+                keyboard?.hide()
+                focusManager.clearFocus()
+            }
+            .onFailure {
+                Toast.makeText(ctx, "Unable to launch application", Toast.LENGTH_SHORT).show()
+            }
     }
-    val indexed = remember(apps) { apps.map { IndexedApp(it.label, it.intent, it.icon) } }
     var handled by remember { mutableLongStateOf(NoticeStream.pulseEvent) }
     var preview by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf(false) }
@@ -185,6 +170,7 @@ private fun NexHome(homeRequest: Int, launcherVisible: Boolean) {
             }
         )
     }
+    val field = if (page == "home") rememberHomeField(canMove, eco, device, notice) else null
     Surface(color = Ink, contentColor = Ice, modifier = Modifier.fillMaxSize()) {
         Column(
             Modifier.fillMaxSize()
@@ -203,10 +189,11 @@ private fun NexHome(homeRequest: Int, launcherVisible: Boolean) {
                     }
                 }
                 .safeDrawingPadding()
+                .then(if (field != null) Modifier.homeField(field, canMove, accent) else Modifier)
                 .padding(horizontal = 14.dp, vertical = 6.dp)
         ) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                if (page == "home") {
+                if (field != null) {
                     BoxWithConstraints(Modifier.fillMaxSize()) {
                         var contextHeight by remember { mutableStateOf(0.dp) }
                         val density = androidx.compose.ui.platform.LocalDensity.current
@@ -284,7 +271,7 @@ private fun NexHome(homeRequest: Int, launcherVisible: Boolean) {
                             }
                             Immersion(
                                 device,
-                                eco,
+                                field,
                                 accent,
                                 canMove,
                                 notice,
@@ -293,7 +280,12 @@ private fun NexHome(homeRequest: Int, launcherVisible: Boolean) {
                             ) {
                                 open(if (notice) "comms" else "system")
                             }
-                            QuickLink(ctx, apps)
+                            val homeApps =
+                                remember(apps) {
+                                    val hidden = library.hidden()
+                                    apps.orEmpty().filterNot { it.id in hidden }
+                                }
+                            QuickLink(ctx, homeApps, ::launch)
                             Row(
                                 Modifier.fillMaxWidth()
                                     .nexFrame(accent)
@@ -325,6 +317,19 @@ private fun NexHome(homeRequest: Int, launcherVisible: Boolean) {
                             }
                         }
                     }
+                } else if (page == "apps") {
+                    CommandLibrary(
+                        library,
+                        apps,
+                        query,
+                        { query = it },
+                        autoFocus,
+                        { autoFocus = false },
+                        ::open,
+                        ::launch,
+                        privacy,
+                        libraryState,
+                    )
                 } else
                     Column(
                         Modifier.fillMaxSize(),
@@ -332,7 +337,6 @@ private fun NexHome(homeRequest: Int, launcherVisible: Boolean) {
                     ) {
                         val title =
                             when (page) {
-                                "apps" -> "INDEX"
                                 "system" -> "Device Core"
                                 "settings" -> "Launcher settings"
                                 "sources" -> "Weather settings"
@@ -342,13 +346,16 @@ private fun NexHome(homeRequest: Int, launcherVisible: Boolean) {
                                 "diagnostics" -> page.replaceFirstChar { it.uppercase() }
                                 else -> page.uppercase()
                             }
-                        Text(title, color = Ice, style = MaterialTheme.typography.headlineMedium)
+                        if (WindowInsets.ime.getBottom(LocalDensity.current) == 0)
+                            Text(
+                                title,
+                                color = Ice,
+                                style = MaterialTheme.typography.headlineMedium,
+                            )
                         Box(Modifier.weight(1f).fillMaxWidth()) {
                             when (page) {
                                 "diagnostics" ->
-                                    Diagnostics(ctx, device, pulse, visible, ::open) {
-                                        shareIndexAudit(ctx, indexed)
-                                    }
+                                    Diagnostics(ctx, device, pulse, visible, ::open, apps?.size)
                                 "settings" ->
                                     LauncherSettings(
                                         ctx,
@@ -373,7 +380,9 @@ private fun NexHome(homeRequest: Int, launcherVisible: Boolean) {
                                         LinkRow("Local terminal", "Launcher commands") {
                                             open("terminal")
                                         }
-                                        Box(Modifier.weight(1f)) { NexusPanel(ctx, visible) }
+                                        Box(Modifier.weight(1f)) {
+                                            NexusPanel(ctx, visible, apps.orEmpty())
+                                        }
                                     }
                                 "sources" -> WeatherSettings(pulse, ctx)
                                 in pulsePages -> {
@@ -394,14 +403,16 @@ private fun NexHome(homeRequest: Int, launcherVisible: Boolean) {
                                         NexTabs(
                                             listOf("Notifications", "Agenda", "Weather"),
                                             pager.currentPage,
+                                            singleRow = true,
                                         ) {
                                             scope.launch { pager.animateScrollToPage(it) }
                                         }
                                         HorizontalPager(
                                             state = pager,
-                                            modifier = Modifier.weight(1f),
+                                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                                            pageSpacing = 12.dp,
                                         ) { i ->
-                                            Box(Modifier.fillMaxSize()) {
+                                            Box(Modifier.fillMaxSize().clipToBounds()) {
                                                 when (i) {
                                                     0 -> SignalPanel(ctx, privacy, visible)
                                                     1 ->
@@ -419,62 +430,6 @@ private fun NexHome(homeRequest: Int, launcherVisible: Boolean) {
                                         }
                                     }
                                 }
-                                "apps" ->
-                                    Column {
-                                        val requester = remember { FocusRequester() }
-                                        OutlinedTextField(
-                                            query,
-                                            { query = it },
-                                            label = { Text("Search apps and settings") },
-                                            modifier =
-                                                Modifier.fillMaxWidth().focusRequester(requester),
-                                            singleLine = true,
-                                        )
-                                        LaunchedEffect(autoFocus) {
-                                            if (autoFocus) {
-                                                requester.requestFocus()
-                                                keyboard?.show()
-                                                autoFocus = false
-                                            }
-                                        }
-                                        if (query.isNotBlank()) {
-                                            val matches =
-                                                listOf(
-                                                        "Launcher Settings" to "settings",
-                                                        "Weather location" to "sources",
-                                                        "Agenda Calendar" to "agenda",
-                                                        "Notifications" to "comms",
-                                                        "Battery ECO" to "eco",
-                                                        "Telemetry" to "telemetry",
-                                                        "Diagnostics" to "diagnostics",
-                                                        "Device Core" to "system",
-                                                        "NEXUS" to "nexus",
-                                                        "SYNAPSE" to "synapse",
-                                                    )
-                                                    .filter { it.first.contains(query, true) }
-                                            Row(Modifier.horizontalScroll(rememberScrollState())) {
-                                                matches.forEach { (label, dest) ->
-                                                    TextButton(onClick = { open(dest) }) {
-                                                        Text(label)
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        IndexPanel(ctx, indexed, query) { app ->
-                                            runCatching {
-                                                    ctx.startActivity(app.intent)
-                                                    open("home")
-                                                }
-                                                .onFailure {
-                                                    Toast.makeText(
-                                                            ctx,
-                                                            "Unable to launch application",
-                                                            Toast.LENGTH_SHORT,
-                                                        )
-                                                        .show()
-                                                }
-                                        }
-                                    }
                                 "eco" ->
                                     EcoPanel(eco, device, pulse, motion) {
                                         eco = it
@@ -498,70 +453,71 @@ private fun NexHome(homeRequest: Int, launcherVisible: Boolean) {
                         }
                     }
             }
-            Row(
-                Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                listOf("INDEX" to "apps", "PULSE" to "comms").forEach { (label, dest) ->
-                    val selected = page == dest || dest == "comms" && page in pulsePages
-                    Row(
-                        Modifier.weight(1f)
-                            .nexFrame(if (selected) accent else Line)
-                            .clickable(role = Role.Button) { open(dest) }
-                            .heightIn(min = 54.dp),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Canvas(Modifier.size(20.dp)) {
-                            if (dest == "apps")
-                                for (i in 0..2) for (j in 0..2) drawRect(
-                                    Cyan,
-                                    Offset(i * size.width * .38f, j * size.height * .38f),
-                                    androidx.compose.ui.geometry.Size(
-                                        size.width * .22f,
-                                        size.height * .22f,
-                                    ),
-                                )
-                            else {
-                                val wave = Path()
-                                wave.moveTo(0f, center.y)
-                                wave.cubicTo(
-                                    center.x,
-                                    center.y,
-                                    center.x,
-                                    -size.height,
-                                    center.x,
-                                    center.y,
-                                )
-                                wave.cubicTo(
-                                    center.x,
-                                    2 * size.height,
-                                    center.x,
-                                    center.y,
-                                    size.width,
-                                    center.y,
-                                )
-                                drawPath(wave, Violet, style = Stroke(2.dp.toPx()))
+            if (WindowInsets.ime.getBottom(LocalDensity.current) == 0)
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    listOf("INDEX" to "apps", "PULSE" to "comms").forEach { (label, dest) ->
+                        val selected = page == dest || dest == "comms" && page in pulsePages
+                        Row(
+                            Modifier.weight(1f)
+                                .nexFrame(if (selected) accent else Line)
+                                .clickable(role = Role.Button) { open(dest) }
+                                .heightIn(min = 54.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Canvas(Modifier.size(20.dp)) {
+                                if (dest == "apps")
+                                    for (i in 0..2) for (j in 0..2) drawRect(
+                                        Cyan,
+                                        Offset(i * size.width * .38f, j * size.height * .38f),
+                                        androidx.compose.ui.geometry.Size(
+                                            size.width * .22f,
+                                            size.height * .22f,
+                                        ),
+                                    )
+                                else {
+                                    val wave = Path()
+                                    wave.moveTo(0f, center.y)
+                                    wave.cubicTo(
+                                        center.x,
+                                        center.y,
+                                        center.x,
+                                        -size.height,
+                                        center.x,
+                                        center.y,
+                                    )
+                                    wave.cubicTo(
+                                        center.x,
+                                        2 * size.height,
+                                        center.x,
+                                        center.y,
+                                        size.width,
+                                        center.y,
+                                    )
+                                    drawPath(wave, Violet, style = Stroke(2.dp.toPx()))
+                                }
                             }
+                            Text(
+                                label,
+                                Modifier.padding(start = 10.dp),
+                                color = if (selected) accent else Ice,
+                                fontFamily = Display,
+                            )
                         }
-                        Text(
-                            label,
-                            Modifier.padding(start = 10.dp),
-                            color = if (selected) accent else Ice,
-                            fontFamily = Display,
-                        )
                     }
                 }
-            }
         }
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun QuickLink(ctx: Context, apps: List<AppEntry>) {
+private fun QuickLink(ctx: Context, apps: List<LibraryApp>, launch: (LibraryApp) -> Unit) {
     val prefs = remember { ctx.getSharedPreferences("quicklink", 0) }
-    fun id(a: AppEntry) = a.intent.component?.flattenToString().orEmpty()
+    fun id(a: LibraryApp) = a.id
     var pins by remember {
         mutableStateOf(prefs.getString("pins", null)?.split("|")?.filter { it.isNotBlank() })
     }
@@ -589,14 +545,14 @@ private fun QuickLink(ctx: Context, apps: List<AppEntry>) {
                                 )
                                 ?.activityInfo
                                 ?.packageName
-                        apps.firstOrNull { it.intent.component?.packageName == pkg }?.let { id(it) }
+                        apps.firstOrNull { it.pkg == pkg }?.let { id(it) }
                     }
                     .distinct()
             )
         }
     }
     var adding by remember { mutableStateOf(false) }
-    var edit by remember { mutableStateOf<AppEntry?>(null) }
+    var edit by remember { mutableStateOf<LibraryApp?>(null) }
     var search by remember { mutableStateOf("") }
     val current = pins.orEmpty()
     Row(
@@ -617,20 +573,11 @@ private fun QuickLink(ctx: Context, apps: List<AppEntry>) {
             .forEach { a ->
                 Column(
                     Modifier.width(60.dp)
-                        .combinedClickable(
-                            onClick = {
-                                runCatching { ctx.startActivity(a.intent) }
-                                    .onFailure {
-                                        Toast.makeText(ctx, "Unable to launch", Toast.LENGTH_SHORT)
-                                            .show()
-                                    }
-                            },
-                            onLongClick = { edit = a },
-                        )
+                        .combinedClickable(onClick = { launch(a) }, onLongClick = { edit = a })
                         .padding(4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    AppIcon(a.icon, Modifier.size(36.dp))
+                    LibraryIcon(a, Modifier.size(36.dp))
                     Text(
                         a.label,
                         fontSize = 12.sp,

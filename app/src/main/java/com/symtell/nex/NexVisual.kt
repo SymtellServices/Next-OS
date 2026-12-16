@@ -214,7 +214,12 @@ internal fun Choice(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun NexTabs(labels: List<String>, selected: Int, select: (Int) -> Unit) {
+internal fun NexTabs(
+    labels: List<String>,
+    selected: Int,
+    singleRow: Boolean = false,
+    select: (Int) -> Unit,
+) {
     @Composable
     fun Tab(i: Int) {
         val label = labels[i]
@@ -239,8 +244,9 @@ internal fun NexTabs(labels: List<String>, selected: Int, select: (Int) -> Unit)
             )
         }
     }
-    // Short tab groups can wrap at large text sizes. Longer category rails keep scrolling.
-    if (labels.size <= 3) {
+    // Short tab groups can wrap at large text sizes. Pagers use a constant height to keep their
+    // content stable.
+    if (!singleRow && labels.size <= 3) {
         FlowRow(Modifier.fillMaxWidth()) { labels.indices.forEach { Tab(it) } }
         return
     }
@@ -272,4 +278,13 @@ internal fun Confirm(
         confirmButton = { TextButton(onClick = action) { Text(accept, color = Amber) } },
         dismissButton = { TextButton(onClick = cancel) { Text("Cancel") } },
     )
+}
+
+internal object LibraryStyle {
+    val iconSize = 46.dp
+    val compactIcon = 36.dp
+    val gap = 8.dp
+    val heading = Cyan
+    val suggestion = Violet
+    val field = Color(0xFF102339)
 }

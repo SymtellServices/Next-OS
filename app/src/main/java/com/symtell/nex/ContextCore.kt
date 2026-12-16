@@ -294,6 +294,7 @@ private fun Gauge(
     value: Int,
     tint: Color,
     modifier: Modifier,
+    state: SampleState,
     inspect: (() -> Unit)?,
 ) {
     Column(
@@ -326,6 +327,7 @@ private fun Gauge(
             Text(if (value < 0) "—" else "$value%", fontFamily = Display, fontSize = 18.sp)
         }
         Text(label, color = tint, style = MaterialTheme.typography.labelLarge)
+        if (state != SampleState.Valid) Caption(state.name, Amber)
     }
 }
 
@@ -342,11 +344,12 @@ internal fun CoreDashboard(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         NexCard {
-            val power = when {
-                d.charging -> "Charging"
-                d.battery < 0 -> "Power unavailable"
-                else -> "On battery"
-            }
+            val power =
+                when {
+                    d.charging -> "Charging"
+                    d.battery < 0 -> d.powerState.name
+                    else -> "On battery"
+                }
             Caption("Uptime ${d.uptime / 60}h ${d.uptime % 60}m  ·  $power")
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Gauge(
@@ -354,37 +357,72 @@ internal fun CoreDashboard(
                     d.battery,
                     if (d.battery in 0..20) Amber else Mint,
                     Modifier.weight(1f),
+                    d.powerState,
                 ) {
                     inspect(0)
                 }
-                Gauge("Memory", d.memory, Cyan, Modifier.weight(1f)) { inspect(1) }
+                Gauge("Memory", d.memory, Cyan, Modifier.weight(1f), d.memoryState) { inspect(1) }
                 Gauge(
                     "Storage",
                     d.storage,
                     if (d.storage >= 95) Amber else Violet,
                     Modifier.weight(1f),
+                    d.storageState,
                     null,
                 )
             }
             HorizontalDivider()
-            LinkRow("Battery temperature", d.temp?.let { "${number(it)} °C" } ?: "Unavailable") {
+            LinkRow(
+                "Battery temperature",
+                d.temp?.let { "${number(it)} °C" } ?: d.thermalState.name,
+            ) {
                 inspect(4)
             }
-            Section(d.network)
+            Section("Traffic · " + d.network)
+            // A common scale preserves the download/upload ratio even at very low rates.
+            if (d.rx != null && d.tx != null)
+                Canvas(Modifier.fillMaxWidth().height(12.dp)) {
+                    val peak = maxOf(1f, d.rx!!, d.tx!!)
+                    listOf(d.rx!! to Cyan, d.tx!! to Violet).forEachIndexed { i, (rate, tint) ->
+                        val y = size.height * (.25f + i * .5f)
+                        drawLine(Line, Offset(0f, y), Offset(size.width, y), 2.dp.toPx())
+                        if (rate > 0f)
+                            drawLine(
+                                tint,
+                                Offset(0f, y),
+                                Offset(size.width * rate / peak, y),
+                                2.dp.toPx(),
+                            )
+                    }
+                }
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 if (
                     maxWidth.value / androidx.compose.ui.platform.LocalDensity.current.fontScale <
                         300f
                 )
                     Column {
-                        LinkRow("Download", speed(d.rx)) { inspect(2) }
-                        LinkRow("Upload", speed(d.tx), Violet) { inspect(3) }
+                        LinkRow("Download", d.rx?.let { speed(it) } ?: d.downloadState.name) {
+                            inspect(2)
+                        }
+                        LinkRow("Upload", d.tx?.let { speed(it) } ?: d.uploadState.name, Violet) {
+                            inspect(3)
+                        }
                     }
                 else
                     Row {
-                        Box(Modifier.weight(1f)) { LinkRow("Download", speed(d.rx)) { inspect(2) } }
                         Box(Modifier.weight(1f)) {
-                            LinkRow("Upload", speed(d.tx), Violet) { inspect(3) }
+                            LinkRow("Download", d.rx?.let { speed(it) } ?: d.downloadState.name) {
+                                inspect(2)
+                            }
+                        }
+                        Box(Modifier.weight(1f)) {
+                            LinkRow(
+                                "Upload",
+                                d.tx?.let { speed(it) } ?: d.uploadState.name,
+                                Violet,
+                            ) {
+                                inspect(3)
+                            }
                         }
                     }
             }

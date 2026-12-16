@@ -28,6 +28,7 @@ internal data class Forecast(
     val hours: List<Hour>,
     val days: List<Day>,
     val daylight: Boolean?,
+    val observed: Long? = null,
 ) {
     val summary
         get() =
@@ -84,6 +85,16 @@ internal fun parseForecast(raw: String): Forecast {
     val current = root.getJSONObject("current")
     val unit = root.getJSONObject("current_units").getString("temperature_2m")
     require(unit == "°F" || unit == "°C")
+    fun checkUnit(section: String, key: String, expected: String) {
+        val reported = root.optJSONObject(section)?.optString(key).orEmpty()
+        require(reported.isEmpty() || reported == expected)
+    }
+    checkUnit("hourly_units", "temperature_2m", unit)
+    checkUnit("daily_units", "temperature_2m_min", unit)
+    checkUnit("daily_units", "temperature_2m_max", unit)
+    checkUnit("current_units", "apparent_temperature", unit)
+    checkUnit("current_units", "wind_speed_10m", "km/h")
+    checkUnit("current_units", "precipitation", "mm")
     val hour = root.optJSONObject("hourly")
     val daily = root.optJSONObject("daily")
     fun JSONObject?.times() = this?.optJSONArray("time")
@@ -125,6 +136,7 @@ internal fun parseForecast(raw: String): Forecast {
         hours,
         days,
         current.read("is_day")?.let { it == 1f },
+        (current.opt("time") as? Number)?.toLong()?.times(1000L),
     )
 }
 
@@ -140,3 +152,16 @@ internal fun refreshMinutes(eco: String, preference: Int) =
 internal fun validCoordinates(lat: String, lon: String) =
     lat.toDoubleOrNull()?.let { it in -90.0..90.0 } == true &&
         lon.toDoubleOrNull()?.let { it in -180.0..180.0 } == true
+
+internal fun Forecast.withUnits(celsius: Boolean): Forecast {
+    val wanted = if (celsius) "°C" else "°F"
+    if (unit == wanted) return this
+    fun convert(t: Float) = if (celsius) (t - 32) * 5 / 9 else t * 9 / 5 + 32
+    return copy(
+        degrees = convert(degrees),
+        unit = wanted,
+        feels = feels?.let(::convert),
+        hours = hours.map { it.copy(degrees = it.degrees?.let(::convert)) },
+        days = days.map { it.copy(low = it.low?.let(::convert), high = it.high?.let(::convert)) },
+    )
+}

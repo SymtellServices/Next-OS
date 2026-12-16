@@ -1,5 +1,7 @@
 # NEX//OS agent instructions
-Read docs/VISION.md, DESIGN_SYSTEM.md, ARCHITECTURE.md, FEATURES.md, DEVELOPMENT_STATUS.md, ROADMAP.md, TESTING.md and DECISIONS.md before changing code. GitHub main is the source of truth; inspect actual files and git history, not assumptions from old notes. Baseline expected: 0.5.6-g, versionCode 19. Next planned candidate H (20), not implemented.
+Read every file under docs/ before editing. Inspect source and Git history. Production baseline is G (0.5.6-g, 19). The existing candidate-h-immersion branch is the shared development branch for H and its Candidate I update. Continue there. Candidate I updates H Test in place using the same debug identity and certificate. Do not create a separate Candidate I app or branch.
+
+The owner retired category-based INDEX navigation. Preserve the Adaptive Command Library, one vertical lazy layout, persistent search, optional manual Quick Access, optional local suggestions and complete alphabetical default library. Never restore category tabs, pages or directories. Preserve the classifier, package database, overrides and custom terms for internal use. Never upload or share app inventory or launch data.
 
 - Native Kotlin/Compose/Canvas Android launcher, package com.symtell.nex. Preserve install compatibility, preferences, signing and working behavior. No root, mandatory accounts, ads, AI or servers. Shizuku optional.
 - Implement cohesive changes, not superficial recoloring or repeated partial patches. Report exact scope, remaining gaps and actual tests. Never claim build/device validation without evidence.

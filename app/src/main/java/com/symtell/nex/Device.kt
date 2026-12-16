@@ -8,7 +8,34 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.delay
 
+internal enum class SampleState {
+    Loading,
+    Unavailable,
+    Unsupported,
+    Stale,
+    Valid,
+}
+
+internal fun sampleState(available: Boolean, previous: SampleState, supported: Boolean = true) =
+    when {
+        !supported -> SampleState.Unsupported
+        available -> SampleState.Valid
+        previous == SampleState.Valid || previous == SampleState.Stale -> SampleState.Stale
+        else -> SampleState.Unavailable
+    }
+
+internal fun trafficRate(first: Long, last: Long, elapsed: Long): Float? =
+    if (first >= 0 && last >= first && elapsed > 0) (last - first) * 1000f / elapsed / 1024
+    else null
+
 internal class Device {
+    var powerState by mutableStateOf(SampleState.Loading)
+    var thermalState by mutableStateOf(SampleState.Loading)
+    var memoryState by mutableStateOf(SampleState.Loading)
+    var storageState by mutableStateOf(SampleState.Loading)
+    var downloadState by mutableStateOf(SampleState.Loading)
+    var uploadState by mutableStateOf(SampleState.Loading)
+
     var now by mutableLongStateOf(System.currentTimeMillis())
     var battery by mutableIntStateOf(-1)
     var memory by mutableIntStateOf(-1)
@@ -49,6 +76,7 @@ internal fun rememberDevice(
     page: String,
     eco: String,
     syn: SynapseState,
+    motion: Boolean,
 ): Device {
     val ctx = LocalContext.current
     val d = remember { Device() }
@@ -81,19 +109,41 @@ internal fun rememberDevice(
                         val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 0)
                         val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
                         d.battery = if (scale > 0 && level in 0..scale) level * 100 / scale else -1
+                        d.powerState =
+                            sampleState(
+                                d.battery >= 0,
+                                d.powerState,
+                                intent.getBooleanExtra(BatteryManager.EXTRA_PRESENT, true),
+                            )
+                        if (d.powerState == SampleState.Unsupported) d.battery = -1
+                        d.thermalState =
+                            sampleState(
+                                d.temp != null,
+                                d.thermalState,
+                                d.powerState != SampleState.Unsupported,
+                            )
+                        if (d.thermalState == SampleState.Unsupported) d.temp = null
                     }
                 }
             }
-        ctx.registerReceiver(
-            receiver,
-            IntentFilter(Intent.ACTION_BATTERY_CHANGED).apply {
-                addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
-                addAction(Intent.ACTION_SCREEN_ON)
-                addAction(Intent.ACTION_SCREEN_OFF)
-                addAction(Intent.ACTION_TIME_CHANGED)
-                addAction(Intent.ACTION_TIMEZONE_CHANGED)
-            },
-        )
+        val sticky =
+            ctx.registerReceiver(
+                receiver,
+                IntentFilter(Intent.ACTION_BATTERY_CHANGED).apply {
+                    addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
+                    addAction(Intent.ACTION_SCREEN_ON)
+                    addAction(Intent.ACTION_SCREEN_OFF)
+                    addAction(Intent.ACTION_TIME_CHANGED)
+                    addAction(Intent.ACTION_TIMEZONE_CHANGED)
+                },
+            )
+        if (sticky == null) {
+            d.powerState = sampleState(false, d.powerState)
+            d.thermalState = sampleState(false, d.thermalState)
+            d.battery = -1
+            d.temp = null
+            d.charging = false
+        }
         val observer =
             object : android.database.ContentObserver(Handler(Looper.getMainLooper())) {
                 override fun onChange(selfChange: Boolean) {
@@ -131,6 +181,10 @@ internal fun rememberDevice(
                 }
                 .isSuccess
         onDispose {
+            d.memoryState = sampleState(false, d.memoryState)
+            d.storageState = sampleState(false, d.storageState)
+            d.memory = -1
+            d.storage = -1
             ctx.unregisterReceiver(receiver)
             ctx.contentResolver.unregisterContentObserver(observer)
             if (registered) cm.unregisterNetworkCallback(callback)
@@ -153,9 +207,11 @@ internal fun rememberDevice(
             d.storage =
                 runCatching {
                         val fs = StatFs(Environment.getDataDirectory().path)
+                        require(fs.totalBytes > 0 && fs.availableBytes in 0..fs.totalBytes)
                         ((1 - fs.availableBytes.toDouble() / fs.totalBytes) * 100).toInt()
                     }
                     .getOrDefault(-1)
+            d.storageState = sampleState(d.storage >= 0, d.storageState)
             delay(60000L - d.now % 60000L)
         }
     }
@@ -163,11 +219,12 @@ internal fun rememberDevice(
         val am = ctx.getSystemService(ActivityManager::class.java)
         val info = ActivityManager.MemoryInfo()
         while (true) {
-            am.getMemoryInfo(info)
+            val read = runCatching { am.getMemoryInfo(info) }.isSuccess
             d.memory =
-                if (info.totalMem > 0)
+                if (read && info.totalMem > 0 && info.availMem in 0..info.totalMem)
                     ((1 - info.availMem.toDouble() / info.totalMem) * 100).toInt()
                 else -1
+            d.memoryState = sampleState(d.memory >= 0, d.memoryState)
             delay(if (eco == "Ultra Saver") 60000L else 10000L)
         }
     }
@@ -186,10 +243,23 @@ internal fun rememberDevice(
     val fast =
         eco != "Ultra Saver" &&
             !d.constrained &&
-            (page == "system" || page == "home" && d.animations)
+            (page == "system" ||
+                motionAllowed(
+                    visible,
+                    page == "home",
+                    motion,
+                    d.animations,
+                    d.constrained,
+                    d.battery,
+                    syn.profile,
+                    eco,
+                ))
     LaunchedEffect(fast, eco) {
         var rx = TrafficStats.getTotalRxBytes()
         var tx = TrafficStats.getTotalTxBytes()
+        d.downloadState = if (rx < 0) SampleState.Unsupported else SampleState.Loading
+        d.uploadState = if (tx < 0) SampleState.Unsupported else SampleState.Loading
+        if (rx < 0 && tx < 0) return@LaunchedEffect
         val start = SystemClock.elapsedRealtime()
         var time = start
         try {
@@ -198,11 +268,10 @@ internal fun rememberDevice(
                 val now = SystemClock.elapsedRealtime()
                 val r = TrafficStats.getTotalRxBytes()
                 val t = TrafficStats.getTotalTxBytes()
-                fun rate(a: Long, b: Long) =
-                    if (a >= 0 && b >= a && now > time) (b - a) * 1000f / (now - time) / 1024
-                    else null
-                d.rx = rate(rx, r)
-                d.tx = rate(tx, t)
+                d.rx = trafficRate(rx, r, now - time)
+                d.tx = trafficRate(tx, t, now - time)
+                d.downloadState = sampleState(d.rx != null, d.downloadState, r >= 0)
+                d.uploadState = sampleState(d.tx != null, d.uploadState, t >= 0)
                 time = now
                 rx = r
                 tx = t

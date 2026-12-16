@@ -72,28 +72,18 @@ internal fun bridgeState(visible: Boolean): String {
 }
 
 @Composable
-internal fun NexusPanel(ctx: Context, visible: Boolean) {
+internal fun NexusPanel(ctx: Context, visible: Boolean, apps: List<LibraryApp>) {
+    var tab by remember { mutableIntStateOf(0) }
     val status = bridgeState(visible)
     var output by remember { mutableStateOf("") }
     var command by remember { mutableStateOf<String?>(null) }
     var pkg by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf(false) }
-    val packages = remember {
-        ctx.packageManager
-            .queryIntentActivities(
-                android.content
-                    .Intent(android.content.Intent.ACTION_MAIN)
-                    .addCategory(android.content.Intent.CATEGORY_LAUNCHER),
-                0,
-            )
-            .associate {
-                it.activityInfo.packageName to it.loadLabel(ctx.packageManager).toString()
-            }
-            .toList()
-            .sortedBy { it.second.lowercase() }
-            .toMap()
-    }
-
+    val packages =
+        remember(apps) {
+            val hidden = LibraryStore(ctx).hidden()
+            apps.filterNot { it.id in hidden }.associate { it.pkg to it.label }
+        }
     LaunchedEffect(command) {
         val c = command ?: return@LaunchedEffect
         val target = pkg
@@ -136,46 +126,88 @@ internal fun NexusPanel(ctx: Context, visible: Boolean) {
             ) {
                 Text("Authorize advanced access")
             }
-        Section("Read-only diagnostics")
-        listOf(
-                "identity" to "Shell identity",
-                "memory" to "Memory diagnostics",
-                "network" to "Network interfaces",
+        NexTabs(listOf("Diagnostics", "Applications"), tab) {
+            if (command == null) {
+                tab = it
+                output = ""
+            }
+        }
+        if (tab == 0) {
+            Section("Read-only diagnostics")
+            listOf(
+                    "identity" to "Shell identity",
+                    "memory" to "Memory diagnostics",
+                    "network" to "Network interfaces",
+                )
+                .forEach { (c, l) ->
+                    OutlinedButton(
+                        onClick = { command = c },
+                        enabled = command == null && status.startsWith("Authorized"),
+                    ) {
+                        Text(l)
+                    }
+                }
+        } else {
+            Section("Manage application")
+            OutlinedTextField(
+                pkg,
+                { pkg = it },
+                enabled = command == null,
+                label = { Text("Application name or package") },
+                singleLine = true,
             )
-            .forEach { (c, l) ->
-                OutlinedButton(
-                    onClick = { command = c },
-                    enabled = command == null && status.startsWith("Authorized"),
+            packages
+                .filter { (id, name) -> id.contains(pkg, true) || name.contains(pkg, true) }
+                .entries
+                .take(6)
+                .forEach { (id, name) -> LinkRow(name, id) { if (command == null) pkg = id } }
+            val valid =
+                pkg in packages && pkg != ctx.packageName && pkg != "moe.shizuku.privileged.api"
+            Row {
+                TextButton(
+                    onClick = { command = "package" },
+                    enabled = valid && command == null && status.startsWith("Authorized"),
                 ) {
-                    Text(l)
+                    Text("Inspect")
+                }
+                TextButton(
+                    onClick = { command = "privacy" },
+                    enabled = valid && command == null && status.startsWith("Authorized"),
+                ) {
+                    Text("AppOps")
                 }
             }
-        OutlinedTextField(
-            pkg,
-            { pkg = it },
-            enabled = command == null,
-            label = { Text("Application name or package") },
-            singleLine = true,
-        )
-        packages
-            .filter { (id, name) -> id.contains(pkg, true) || name.contains(pkg, true) }
-            .entries
-            .take(6)
-            .forEach { (id, name) -> LinkRow(name, id) { if (command == null) pkg = id } }
-        val valid = pkg in packages && pkg != ctx.packageName && pkg != "moe.shizuku.privileged.api"
-        Row {
+            Section("System actions", Amber)
             TextButton(
-                onClick = { command = "package" },
+                onClick = { confirm = true },
                 enabled = valid && command == null && status.startsWith("Authorized"),
             ) {
-                Text("Inspect")
+                Text(
+                    "Force stop application",
+                    color = if (valid && status.startsWith("Authorized")) Amber else Mist,
+                )
             }
-            TextButton(
-                onClick = { command = "privacy" },
-                enabled = valid && command == null && status.startsWith("Authorized"),
-            ) {
-                Text("AppOps")
-            }
+            if (confirm)
+                AlertDialog(
+                    onDismissRequest = { confirm = false },
+                    title = { Text("Force stop $pkg?") },
+                    text = {
+                        Text(
+                            "This may interrupt notifications and background work until the app is reopened."
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                confirm = false
+                                command = "stop"
+                            }
+                        ) {
+                            Text("Force stop")
+                        }
+                    },
+                    dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
+                )
         }
         if (output.isNotEmpty())
             NexCard {
@@ -186,36 +218,5 @@ internal fun NexusPanel(ctx: Context, visible: Boolean) {
                     fontSize = 13.sp,
                 )
             }
-        Section("System actions", Amber)
-        TextButton(
-            onClick = { confirm = true },
-            enabled = valid && command == null && status.startsWith("Authorized"),
-        ) {
-            Text(
-                "Force stop application",
-                color = if (valid && status.startsWith("Authorized")) Amber else Mist,
-            )
-        }
-        if (confirm)
-            AlertDialog(
-                onDismissRequest = { confirm = false },
-                title = { Text("Force stop $pkg?") },
-                text = {
-                    Text(
-                        "This may interrupt notifications and background work until the app is reopened."
-                    )
-                },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            confirm = false
-                            command = "stop"
-                        }
-                    ) {
-                        Text("Force stop")
-                    }
-                },
-                dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
-            )
     }
 }

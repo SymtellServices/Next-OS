@@ -1,4 +1,6 @@
 # Roadmap
-SYNAPSE 0.5.6: complete remaining approved core functionality and serious visual identity. Candidate H (proposed 0.5.6-h build20): substantial native redesign, not another recolor. Prioritize typography, HOME environment, shared controls, PULSE weather/agenda/notifications, Core/ECO/SYNAPSE, telemetry, settings/diagnostics and ECO motion. Preserve G INDEX and contrast. Work in coherent reviewable commits; if scope must be split, explicitly report what remains and do not label partial work complete. Owner wants to stop endless candidate churn. Final regression before stable 0.5.6.
+SYNAPSE 0.5.6 is in device review. Candidate I updates H Test with the Adaptive Command Library, restored surrounding HOME response and refinements to Core, PULSE and NEXUS. Validate the upgrade on the owner’s device, record failures and iterate on candidate-h-immersion. Resolve regressions and obtain explicit approval before any production integration.
+
+Future work includes onboarding, portable validated backup, calendar source selection, native shortcuts, deeper local automation, accessibility review, cross-device tests and energy measurements. Keep classification internal. Do not revive category navigation.
 
 CHROMA 0.6.0: full interface themes, icon packs, geometry, illumination, motion, background environments. LINK 0.7.0: optional connected services. CONTEXT 0.8.0: automation. HARMONY 0.9.0: reliability. ASCENSION 1.0.0: production. Roadmap not a promise of dates. Keep visual tokens ready for CHROMA now.
