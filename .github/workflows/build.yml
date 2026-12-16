@@ -30,15 +30,15 @@ jobs:
           printf '%s' "$NEX_KEYSTORE" | base64 --decode > "$NEX_KEYSTORE_PATH"
           chmod 600 "$NEX_KEYSTORE_PATH"
           gradle :app:assembleRelease --stacktrace || (sleep 30; gradle :app:assembleRelease --stacktrace)
-          cp app/build/outputs/apk/release/app-release.apk NEX-OS-0.5.6.apk
+          cp app/build/outputs/apk/release/app-release.apk NEX-OS-0.5.6-b.apk
       - uses: actions/upload-artifact@v5
         with:
           name: NEX-OS-SYNAPSE
-          path: NEX-OS-0.5.6.apk
+          path: NEX-OS-0.5.6-b.apk
       - name: Publish release once
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ! gh release view v0.5.6 >/dev/null 2>&1; then
-            gh release create v0.5.6 NEX-OS-0.5.6.apk --target "$GITHUB_SHA" --title 'SYNAPSE v0.5.6' --notes 'SYNAPSE context profiles and neural flow.'
+          if ! gh release view v0.5.6-b >/dev/null 2>&1; then
+            gh release create v0.5.6-b NEX-OS-0.5.6-b.apk --target "$GITHUB_SHA" --title 'SYNAPSE v0.5.6-b' --notes 'SYNAPSE context profiles and neural flow.'
           fi
