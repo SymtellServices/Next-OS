@@ -1,0 +1,2 @@
+# 0.5.5 candidate
+Reconstructed from supplied fa95bdf archive and patches through 0.5.4. Native Compose dock icons, extra 10dp bottom clearance, hide granted notice, INDEX audit share and pin action, module glyphs. Audit reports installed app identifiers and coarse classification rule, not usage or notifications. No classifier behavior changes. Android compilation and device testing not performed. Remaining backlog: ECO, priorities, category management, backup, NEXUS, telemetry, haptics. Signing unchanged.
