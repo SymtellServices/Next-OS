@@ -12,3 +12,8 @@
 - Replace INDEX with the Adaptive Command Library. Keep manual overrides, custom terms, package rules and metadata for semantic matches and possible future SYNAPSE features. They never gate the visible library.
 - Preserve QUICKLINK independently of Quick Access. Only successful launcher starts can contribute to opt-in local suggestions. No Usage Access request, inventory export, remote ranking or seeded history.
 - The owner's later instruction supersedes the initial side-by-side test request. Use the existing H branch and update the H test package in place. Keep G and the permanent release workflow unchanged.
+
+## RC1 amendment
+- The owner authorized a targeted menu reconstruction following the 26/26 Candidate I functional result. Primary layouts and navigation stay frozen.
+- Use a small anchored context menu for QUICKLINK. Use bottom sheets for INDEX application actions, options and the shortcut picker. Center destructive confirmations. Leave operating system prompts to Android.
+- Preserve the current branch, application identities and keys. This amendment carries no production or merge approval.

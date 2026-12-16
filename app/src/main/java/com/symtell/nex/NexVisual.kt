@@ -37,7 +37,7 @@ internal val Display =
         Font(R.font.spacegrotesk_700, FontWeight.Bold),
     )
 internal val Mono = FontFamily(Font(R.font.ibmplexmono))
-private val Body =
+internal val Body =
     FontFamily(Font(R.font.manrope_400), Font(R.font.manrope_600, FontWeight.SemiBold))
 
 @Composable
@@ -168,9 +168,14 @@ internal fun NexSwitch(label: String, enabled: Boolean, change: (Boolean) -> Uni
             .heightIn(min = 52.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, Modifier.weight(1f).padding(end = 12.dp))
+        Text(
+            label,
+            Modifier.weight(1f).padding(end = MenuStyle.gap),
+            color = MenuStyle.text,
+            fontFamily = MenuStyle.label,
+        )
         Canvas(Modifier.size(46.dp, 24.dp)) {
-            val color = if (enabled) Cyan else Mist
+            val color = if (enabled) MenuStyle.accent else MenuStyle.secondary
             drawRect(color.copy(.16f))
             drawLine(color, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx())
             drawRect(
@@ -178,36 +183,6 @@ internal fun NexSwitch(label: String, enabled: Boolean, change: (Boolean) -> Uni
                 Offset(if (enabled) size.width - 21.dp.toPx() else 3.dp.toPx(), 3.dp.toPx()),
                 androidx.compose.ui.geometry.Size(18.dp.toPx(), 18.dp.toPx()),
             )
-        }
-    }
-}
-
-@Composable
-internal fun Choice(
-    label: String,
-    chosen: Boolean,
-    modifier: Modifier = Modifier,
-    detail: String = "",
-    tint: Color = Cyan,
-    select: () -> Unit,
-) {
-    Row(
-        modifier
-            .clip(Frame)
-            .background(if (chosen) tint.copy(.14f) else Ink.copy(.48f))
-            .selectable(chosen, role = Role.RadioButton, onClick = select)
-            .heightIn(min = 52.dp)
-            .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.width(3.dp).height(20.dp).background(if (chosen) tint else Line))
-        Column(Modifier.padding(start = 10.dp)) {
-            Text(
-                label,
-                color = if (chosen) tint else Ice,
-                style = MaterialTheme.typography.titleSmall,
-            )
-            if (detail.isNotBlank()) Caption(detail)
         }
     }
 }
@@ -261,23 +236,6 @@ internal fun NexTabs(
         }
     }
     LazyRow(Modifier.fillMaxWidth(), state = scroll) { items(labels.size) { i -> Tab(i) } }
-}
-
-@Composable
-internal fun Confirm(
-    title: String,
-    detail: String,
-    accept: String,
-    cancel: () -> Unit,
-    action: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = cancel,
-        title = { Text(title) },
-        text = { Text(detail) },
-        confirmButton = { TextButton(onClick = action) { Text(accept, color = Amber) } },
-        dismissButton = { TextButton(onClick = cancel) { Text("Cancel") } },
-    )
 }
 
 internal object LibraryStyle {

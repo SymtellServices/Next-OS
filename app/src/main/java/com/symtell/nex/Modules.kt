@@ -205,16 +205,12 @@ internal fun SignalPanel(ctx: Context, privacy: Boolean, visible: Boolean) {
             Caption(
                 "Android shares active notifications with this launcher. Their contents stay in memory."
             )
-            TextButton(
-                onClick = {
-                    runCatching {
-                        ctx.startActivity(
-                            Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-                        )
-                    }
+            NexMenuAction("Enable notification access", Glyph.Shield) {
+                runCatching {
+                    ctx.startActivity(
+                        Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                    )
                 }
-            ) {
-                Text("Enable notification access")
             }
         }
         return
@@ -290,18 +286,20 @@ internal fun SignalPanel(ctx: Context, privacy: Boolean, visible: Boolean) {
                     )
                     androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth()) {
                         sbn?.notification?.contentIntent?.let { intent ->
-                            TextButton(onClick = { perform { intent.send() } }) { Text("Open") }
+                            NexMenuAction("Open", Glyph.Launch, compact = true) {
+                                perform { intent.send() }
+                            }
                         }
                         if (sbn?.isClearable == true)
-                            TextButton(
-                                onClick = {
-                                    perform { NoticeStream.service?.cancelNotification(item.link) }
-                                }
-                            ) {
-                                Text("Dismiss")
+                            NexMenuAction("Dismiss", Glyph.Close, compact = true) {
+                                perform { NoticeStream.service?.cancelNotification(item.link) }
                             }
-                        TextButton(onClick = { expanded = !expanded }) {
-                            Text(if (expanded) "Less" else "More")
+                        NexMenuAction(
+                            if (expanded) "Less" else "More",
+                            if (expanded) Glyph.Less else Glyph.More,
+                            compact = true,
+                        ) {
+                            expanded = !expanded
                         }
                     }
                     if (expanded && !sbn?.notification?.actions.isNullOrEmpty())
@@ -312,24 +310,23 @@ internal fun SignalPanel(ctx: Context, privacy: Boolean, visible: Boolean) {
                             var reply by remember(item, action) { mutableStateOf("") }
                             if (!inputs.isNullOrEmpty())
                                 OutlinedTextField(reply, { reply = it }, label = { Text("Reply") })
-                            TextButton(
-                                onClick = {
-                                    perform {
-                                        if (inputs.isNullOrEmpty()) action.actionIntent.send()
-                                        else {
-                                            val intent = Intent()
-                                            val bundle = Bundle()
-                                            inputs.forEach {
-                                                bundle.putCharSequence(it.resultKey, reply)
-                                            }
-                                            RemoteInput.addResultsToIntent(inputs, intent, bundle)
-                                            action.actionIntent.send(ctx, 0, intent)
-                                            reply = ""
+                            NexMenuAction(
+                                action.title.toString(),
+                                if (inputs.isNullOrEmpty()) Glyph.Launch else Glyph.Reply,
+                            ) {
+                                perform {
+                                    if (inputs.isNullOrEmpty()) action.actionIntent.send()
+                                    else {
+                                        val intent = Intent()
+                                        val bundle = Bundle()
+                                        inputs.forEach {
+                                            bundle.putCharSequence(it.resultKey, reply)
                                         }
+                                        RemoteInput.addResultsToIntent(inputs, intent, bundle)
+                                        action.actionIntent.send(ctx, 0, intent)
+                                        reply = ""
                                     }
                                 }
-                            ) {
-                                Text(action.title.toString())
                             }
                         }
                     if (feedback.isNotBlank()) Caption(feedback, Amber)
@@ -397,7 +394,7 @@ internal fun LauncherSettings(
                     }
                     "App library" -> {
                         listOf("Compact", "Comfortable", "List").forEach { v ->
-                            Choice(v, layout == v, Modifier.fillMaxWidth()) {
+                            NexSelectionMenu(v, layout == v, Modifier.fillMaxWidth()) {
                                 layout = v
                                 prefs.edit().putString("layout", v).apply()
                             }
@@ -446,7 +443,13 @@ internal fun LauncherSettings(
                             )
                             .forEach { (font, label) ->
                                 var show by remember { mutableStateOf(false) }
-                                LinkRow(label, "SIL Open Font License 1.1") { show = !show }
+                                NexMenuAction(
+                                    label,
+                                    if (show) Glyph.Less else Glyph.More,
+                                    detail = "SIL Open Font License 1.1",
+                                ) {
+                                    show = !show
+                                }
                                 if (show)
                                     Text(
                                         remember(font) {
@@ -517,9 +520,7 @@ internal fun Diagnostics(
             Text(d.network + " · " + pulse.status)
             Caption(pulse.alertStatus)
             pulse.errors.forEach { Caption(it, Amber) }
-            TextButton(enabled = !pulse.busy, onClick = { pulse.request() }) {
-                Text("Retry sources")
-            }
+            NexMenuAction("Retry sources", Glyph.Refresh, enabled = !pulse.busy) { pulse.request() }
             LinkRow("Manage sources") { open("sources") }
         }
         LinkRow(

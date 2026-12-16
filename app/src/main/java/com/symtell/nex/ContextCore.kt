@@ -218,10 +218,8 @@ internal fun AgendaPanel(ctx: Context, privacy: Boolean, visible: Boolean) {
             if (!granted)
                 NexCard {
                     Text("Calendar access is optional. Events stay on your device.")
-                    Button(
-                        onClick = { request.launch(android.Manifest.permission.READ_CALENDAR) }
-                    ) {
-                        Text("Enable calendar access")
+                    NexMenuAction("Enable calendar access", Glyph.Shield) {
+                        request.launch(android.Manifest.permission.READ_CALENDAR)
                     }
                 }
             val days = (0L..6L).map { today.plusDays(it) }
@@ -236,18 +234,14 @@ internal fun AgendaPanel(ctx: Context, privacy: Boolean, visible: Boolean) {
             ctx.getSystemService(AlarmManager::class.java).nextAlarmClock?.let {
                 Caption("Next alarm · " + time(it.triggerTime))
             }
-            TextButton(
-                onClick = {
-                    launchCalendar(
-                        Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
-                            .putExtra(
-                                CalendarContract.EXTRA_EVENT_BEGIN_TIME,
-                                (day ?: today).atStartOfDay(zone).toInstant().toEpochMilli(),
-                            )
-                    )
-                }
-            ) {
-                Text("+ Create event")
+            NexMenuAction("Create event", Glyph.Calendar) {
+                launchCalendar(
+                    Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
+                        .putExtra(
+                            CalendarContract.EXTRA_EVENT_BEGIN_TIME,
+                            (day ?: today).atStartOfDay(zone).toInstant().toEpochMilli(),
+                        )
+                )
             }
             if (message.isNotEmpty()) Caption(message, Amber)
         }
@@ -438,7 +432,7 @@ internal fun CoreDashboard(
                 open("diagnostics")
             }
         }
-        TextButton(onClick = preview) { Text("Preview Neural Pulse") }
+        NexMenuAction("Preview Neural Pulse", Glyph.Show, action = preview)
     }
 }
 
@@ -477,7 +471,7 @@ internal fun EcoPanel(
             )
             .forEach { (name, detail) ->
                 val interval = refreshMinutes(name, 0)
-                Choice(
+                NexSelectionMenu(
                     name,
                     eco == name,
                     Modifier.fillMaxWidth(),

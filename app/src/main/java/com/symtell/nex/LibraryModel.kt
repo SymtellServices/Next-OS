@@ -153,14 +153,7 @@ internal class LibraryStore(ctx: Context) {
         }
 
     fun move(id: String, delta: Int, available: Set<String>) {
-        // Only swap visible slots. An uninstalled component can reclaim its saved slot.
-        val list = pins.toMutableList()
-        val shown = list.filter { it in available }
-        val at = shown.indexOf(id)
-        if (at < 0) return
-        val other = shown.getOrNull(at + delta) ?: return
-        java.util.Collections.swap(list, list.indexOf(id), list.indexOf(other))
-        pins = list
+        pins = reorderedPins(pins, available, id, delta)
     }
 
     fun hidden() =

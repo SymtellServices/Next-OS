@@ -117,14 +117,9 @@ internal fun NexusPanel(ctx: Context, visible: Boolean, apps: List<LibraryApp>) 
             Caption("Optional system access. The launcher works without it.")
         }
         if (status == "Authorization required")
-            Button(
-                onClick = {
-                    runCatching { Shizuku.requestPermission(41) }
-                        .onFailure { output = it.message.orEmpty() }
-                },
-                enabled = status == "Authorization required",
-            ) {
-                Text("Authorize advanced access")
+            NexMenuAction("Authorize advanced access", Glyph.Shield) {
+                runCatching { Shizuku.requestPermission(41) }
+                    .onFailure { output = it.message.orEmpty() }
             }
         NexTabs(listOf("Diagnostics", "Applications"), tab) {
             if (command == null) {
@@ -140,11 +135,12 @@ internal fun NexusPanel(ctx: Context, visible: Boolean, apps: List<LibraryApp>) 
                     "network" to "Network interfaces",
                 )
                 .forEach { (c, l) ->
-                    OutlinedButton(
-                        onClick = { command = c },
+                    NexMenuAction(
+                        l,
+                        Glyph.Terminal,
                         enabled = command == null && status.startsWith("Authorized"),
                     ) {
-                        Text(l)
+                        command = c
                     }
                 }
         } else {
@@ -160,54 +156,41 @@ internal fun NexusPanel(ctx: Context, visible: Boolean, apps: List<LibraryApp>) 
                 .filter { (id, name) -> id.contains(pkg, true) || name.contains(pkg, true) }
                 .entries
                 .take(6)
-                .forEach { (id, name) -> LinkRow(name, id) { if (command == null) pkg = id } }
+                .forEach { (id, name) ->
+                    NexMenuAction(
+                        name,
+                        if (pkg == id) Glyph.Check else Glyph.Info,
+                        enabled = command == null,
+                        detail = id,
+                    ) {
+                        pkg = id
+                    }
+                }
             val valid =
                 pkg in packages && pkg != ctx.packageName && pkg != "moe.shizuku.privileged.api"
-            Row {
-                TextButton(
-                    onClick = { command = "package" },
-                    enabled = valid && command == null && status.startsWith("Authorized"),
-                ) {
-                    Text("Inspect")
-                }
-                TextButton(
-                    onClick = { command = "privacy" },
-                    enabled = valid && command == null && status.startsWith("Authorized"),
-                ) {
-                    Text("AppOps")
-                }
-            }
+            val allowed = valid && command == null && status.startsWith("Authorized")
+            NexMenuAction("Inspect", Glyph.Info, enabled = allowed) { command = "package" }
+            NexMenuAction("AppOps", Glyph.Shield, enabled = allowed) { command = "privacy" }
             Section("System actions", Amber)
-            TextButton(
-                onClick = { confirm = true },
+            NexMenuAction(
+                "Force stop application",
+                Glyph.Stop,
+                danger = true,
                 enabled = valid && command == null && status.startsWith("Authorized"),
             ) {
-                Text(
-                    "Force stop application",
-                    color = if (valid && status.startsWith("Authorized")) Amber else Mist,
-                )
+                confirm = true
             }
             if (confirm)
-                AlertDialog(
-                    onDismissRequest = { confirm = false },
-                    title = { Text("Force stop $pkg?") },
-                    text = {
-                        Text(
-                            "This may interrupt notifications and background work until the app is reopened."
-                        )
-                    },
-                    confirmButton = {
-                        TextButton(
-                            onClick = {
-                                confirm = false
-                                command = "stop"
-                            }
-                        ) {
-                            Text("Force stop")
-                        }
-                    },
-                    dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
-                )
+                NexConfirmationDialog(
+                    "Force stop $pkg?",
+                    "This may interrupt notifications and background work until the app is reopened.",
+                    "Force stop",
+                    { confirm = false },
+                ) {
+                    confirm = false
+                    if (valid && command == null && status.startsWith("Authorized"))
+                        command = "stop"
+                }
         }
         if (output.isNotEmpty())
             NexCard {

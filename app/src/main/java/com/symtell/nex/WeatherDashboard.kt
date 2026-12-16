@@ -169,12 +169,20 @@ internal fun WeatherDashboard(state: PulseState, now: Long, eco: String, setting
                 state.errors.forEach { Caption(it, Amber) }
                 FlowRow(Modifier.fillMaxWidth()) {
                     if (state.latitude.isNotBlank())
-                        TextButton(enabled = !state.busy, onClick = { state.request() }) {
-                            Text("Refresh")
+                        NexMenuAction(
+                            "Refresh",
+                            Glyph.Refresh,
+                            enabled = !state.busy,
+                            compact = true,
+                        ) {
+                            state.request()
                         }
-                    TextButton(onClick = settings) {
-                        Text(if (state.latitude.isBlank()) "Set location" else "Weather settings")
-                    }
+                    NexMenuAction(
+                        if (state.latitude.isBlank()) "Set location" else "Weather settings",
+                        Glyph.Settings,
+                        compact = true,
+                        action = settings,
+                    )
                 }
             }
         }

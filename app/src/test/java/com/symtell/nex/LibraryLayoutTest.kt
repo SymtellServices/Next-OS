@@ -31,6 +31,7 @@ class LibraryLayoutTest {
     fun responsiveLayoutNavigationAndTouch() {
         RuntimeEnvironment.setQualifiers("w393dp-h850dp-mdpi")
         surroundingTouchLeavesCoreClosed()
+        menuInteraction()
         render(1f, "Comfortable", 5)
         RuntimeEnvironment.setQualifiers("w320dp-h640dp-mdpi")
         render(1.4f, "Compact", 350)

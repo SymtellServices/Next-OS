@@ -14,3 +14,6 @@ Real immediate telemetry and historical samples, units, time labels, ranges, min
 
 ## Navigation/settings
 PULSE and telemetry retain swipes. INDEX is a single vertical library. Keep horizontal QUICKLINK, preserve scroll and native back/HOME. Optional disable gestures, haptics/reduced motion. Settings groups Home, App library, Dock/navigation, Appearance, Notifications, Gestures/feedback, Connected services, Backup/restore, About. First-launch onboarding optional permissions, default launcher role, skip optional steps. Local portable versioned backup/restore profiles/categories/preferences/sources, no notification contents; validate import and recovery/reset. Optional release checker. Responsive layouts, accessibility. Intelligent QUICKLINK suggestions opt-in and local, never replace manual pins; later follow-up. Expanded Neural Flow meaningful real activity.
+
+## RC1 contextual actions
+Hold an INDEX application for grouped actions. Select Advanced to edit aliases or classification. Hold a HOME QUICKLINK shortcut to see its position and remove only the shortcut. For either pin list, drag the icon strip to move the selected app or use the earlier and later controls. The other list keeps its order. Clear-history and force-stop operations require confirmation. Uninstall remains an Android action with system confirmation.

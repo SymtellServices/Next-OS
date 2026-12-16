@@ -179,7 +179,12 @@ internal fun SynapsePanel(s: SynapseState) {
         profiles.chunked(2).forEach { group ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 group.forEach { p ->
-                    Choice(p, s.manual == p, Modifier.weight(1f), tint = profileColor(p)) {
+                    NexSelectionMenu(
+                        p,
+                        s.manual == p,
+                        Modifier.weight(1f),
+                        tint = profileColor(p),
+                    ) {
                         s.select(p)
                     }
                 }
@@ -249,10 +254,10 @@ internal fun HistoryPanel(s: SynapseState, now: Long, initial: Int) {
         Section("Device events")
         if (s.events.isEmpty()) Caption("No events recorded")
         s.events.forEach { Caption(it) }
-        TextButton(onClick = { confirm = true }) { Text("Clear history", color = Amber) }
+        NexMenuAction("Clear history", Glyph.Trash, danger = true) { confirm = true }
     }
     if (confirm)
-        Confirm(
+        NexConfirmationDialog(
             "Clear local history?",
             "All samples and device events will be removed.",
             "Clear",

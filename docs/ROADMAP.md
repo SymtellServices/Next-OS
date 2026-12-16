@@ -1,5 +1,5 @@
 # Roadmap
-SYNAPSE 0.5.6 is in device review. Candidate I updates H Test with the Adaptive Command Library, restored surrounding HOME response and refinements to Core, PULSE and NEXUS. Validate the upgrade on the owner’s device, record failures and iterate on candidate-h-immersion. Resolve regressions and obtain explicit approval before any production integration.
+SYNAPSE 0.5.6 is in device review. Candidate I updates H Test with the Adaptive Command Library, restored surrounding HOME response and refinements to Core, PULSE and NEXUS. The owner reports 26/26 Candidate I functional tests passed. RC1 is limited to the Unified Menu System amendment. Validate the in-place RC1 update and repeat those checks on candidate-h-immersion. Resolve regressions and obtain explicit approval before any production integration.
 
 Future work includes onboarding, portable validated backup, calendar source selection, native shortcuts, deeper local automation, accessibility review, cross-device tests and energy measurements. Keep classification internal. Do not revive category navigation.
 

@@ -16,8 +16,8 @@ android {
 // The H test installation is the update target. Production remains on G.
 androidComponents.onVariants(androidComponents.selector().withBuildType("debug")) { variant ->
  variant.outputs.forEach { output ->
-  output.versionCode.set(21)
-  output.versionName.set("0.5.6-i-test")
+  output.versionCode.set(22)
+  output.versionName.set("0.5.6-rc1-test")
  }
 }
 dependencies {

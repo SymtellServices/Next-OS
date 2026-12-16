@@ -26,13 +26,16 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.roundToIntRect
 import androidx.compose.ui.unit.sp
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -171,7 +174,21 @@ private fun NexHome(homeRequest: Int, launcherVisible: Boolean) {
         )
     }
     val field = if (page == "home") rememberHomeField(canMove, eco, device, notice) else null
-    Surface(color = Ink, contentColor = Ice, modifier = Modifier.fillMaxSize()) {
+    val animateMenus =
+        menuMotion(
+            motionAllowed(
+                visible,
+                true,
+                motion,
+                device.animations,
+                device.constrained,
+                device.battery,
+                syn.profile,
+                eco,
+            ),
+            eco,
+        )
+    NexRootSurface(animateMenus) {
         Column(
             Modifier.fillMaxSize()
                 .drawWithCache {
@@ -513,6 +530,18 @@ private fun NexHome(homeRequest: Int, launcherVisible: Boolean) {
     }
 }
 
+@Composable
+private fun NexRootSurface(animateMenus: Boolean, content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalMenuMotion provides animateMenus) {
+        Surface(
+            color = Ink,
+            contentColor = Ice,
+            modifier = Modifier.fillMaxSize(),
+            content = content,
+        )
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun QuickLink(ctx: Context, apps: List<LibraryApp>, launch: (LibraryApp) -> Unit) {
@@ -554,7 +583,10 @@ private fun QuickLink(ctx: Context, apps: List<LibraryApp>, launch: (LibraryApp)
     var adding by remember { mutableStateOf(false) }
     var edit by remember { mutableStateOf<LibraryApp?>(null) }
     var search by remember { mutableStateOf("") }
+    var anchor by remember { mutableStateOf<IntRect?>(null) }
     val current = pins.orEmpty()
+    val shortcuts = current.mapNotNull { key -> apps.firstOrNull { it.id == key } }
+    LaunchedEffect(shortcuts) { if (shortcuts.none { it.id == edit?.id }) edit = null }
     Row(
         Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -568,27 +600,34 @@ private fun QuickLink(ctx: Context, apps: List<LibraryApp>, launch: (LibraryApp)
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        current
-            .mapNotNull { key -> apps.firstOrNull { id(it) == key } }
-            .forEach { a ->
-                Column(
-                    Modifier.width(60.dp)
-                        .combinedClickable(onClick = { launch(a) }, onLongClick = { edit = a })
-                        .padding(4.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    LibraryIcon(a, Modifier.size(36.dp))
-                    Text(
-                        a.label,
-                        fontSize = 12.sp,
-                        lineHeight = 16.sp,
-                        maxLines = 2,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                        modifier = Modifier.heightIn(min = 30.dp),
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        shortcuts.forEach { a ->
+            var bounds by remember(a.id) { mutableStateOf<IntRect?>(null) }
+            Column(
+                Modifier.width(60.dp)
+                    .onGloballyPositioned { bounds = it.boundsInWindow().roundToIntRect() }
+                    .combinedClickable(
+                        onClick = { launch(a) },
+                        onLongClickLabel = "Manage shortcut",
+                        onLongClick = {
+                            anchor = bounds
+                            edit = a
+                        },
                     )
-                }
+                    .padding(4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                LibraryIcon(a, Modifier.size(36.dp))
+                Text(
+                    a.label,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    maxLines = 2,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.heightIn(min = 30.dp),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
             }
+        }
         TextButton(
             onClick = {
                 search = ""
@@ -599,83 +638,52 @@ private fun QuickLink(ctx: Context, apps: List<LibraryApp>, launch: (LibraryApp)
             Text(if (current.isEmpty()) "+ Pin application" else "+ Pin")
         }
     }
+
     if (adding)
-        AlertDialog(
-            onDismissRequest = { adding = false },
-            title = { Text("Pin application") },
-            text = {
-                Column {
-                    OutlinedTextField(
-                        search,
-                        { search = it },
-                        singleLine = true,
-                        label = { Text("Search") },
-                    )
-                    LazyColumn(Modifier.heightIn(max = 300.dp)) {
-                        items(
-                            apps.filter { id(it) !in current && it.label.contains(search, true) }
-                        ) { a ->
-                            Text(
-                                a.label,
-                                modifier =
-                                    Modifier.fillMaxWidth()
-                                        .clickable {
-                                            save(current + id(a))
-                                            adding = false
-                                        }
-                                        .padding(12.dp),
-                            )
-                        }
+        NexActionSheet("Pin to QUICKLINK", { adding = false }, scroll = false) {
+            val matches = apps.filter { it.id !in current && it.label.contains(search, true) }
+            OutlinedTextField(
+                search,
+                { search = it },
+                singleLine = true,
+                label = { Text("Search applications") },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+            )
+            LazyColumn(Modifier.weight(1f, fill = false)) {
+                if (matches.isEmpty())
+                    item { Caption("No matching applications", modifier = Modifier.padding(12.dp)) }
+                items(matches, key = { it.id }) { app ->
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clickable(role = Role.Button, onClickLabel = "Pin shortcut") {
+                                save(current + app.id)
+                                adding = false
+                            }
+                            .heightIn(min = MenuStyle.target)
+                            .padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(MenuStyle.gap),
+                    ) {
+                        LibraryIcon(app, Modifier.size(34.dp))
+                        Text(app.label, color = MenuStyle.text, fontFamily = MenuStyle.label)
                     }
                 }
-            },
-            confirmButton = { TextButton(onClick = { adding = false }) { Text("Cancel") } },
-        )
-    edit?.let { a ->
-        AlertDialog(
-            onDismissRequest = { edit = null },
-            title = { Text(a.label) },
-            text = {
-                Column {
-                    TextButton(
-                        onClick = {
-                            save(current.filter { it != id(a) })
-                            edit = null
-                        }
-                    ) {
-                        Text("Remove")
-                    }
-                    TextButton(
-                        onClick = {
-                            val next = current.toMutableList()
-                            val i = next.indexOf(id(a))
-                            if (i > 0) {
-                                next.removeAt(i)
-                                next.add(i - 1, id(a))
-                                save(next)
-                            }
-                            edit = null
-                        }
-                    ) {
-                        Text("Move left")
-                    }
-                    TextButton(
-                        onClick = {
-                            val next = current.toMutableList()
-                            val i = next.indexOf(id(a))
-                            if (i >= 0 && i < next.lastIndex) {
-                                next.removeAt(i)
-                                next.add(i + 1, id(a))
-                                save(next)
-                            }
-                            edit = null
-                        }
-                    ) {
-                        Text("Move right")
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { edit = null }) { Text("Done") } },
-        )
+            }
+        }
+    edit?.let { app ->
+        NexContextMenu(app, anchor, { edit = null }) {
+            NexReorderControl("QUICKLINK", shortcuts, app.id) { delta ->
+                save(reorderedPins(current, shortcuts.map { it.id }.toSet(), app.id, delta))
+            }
+            MenuDivider()
+            NexMenuAction(
+                "Remove shortcut",
+                Glyph.Remove,
+                detail = "Keeps the application installed",
+            ) {
+                save(current - app.id)
+                edit = null
+            }
+        }
     }
 }

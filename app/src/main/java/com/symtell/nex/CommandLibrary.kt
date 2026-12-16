@@ -119,27 +119,12 @@ private fun LibraryTile(
 }
 
 @Composable
-private fun LibraryDialog(
-    title: String,
-    close: () -> Unit,
-    body: @Composable ColumnScope.() -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = close,
-        title = { Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-        text = {
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), content = body)
-        },
-        confirmButton = { TextButton(onClick = close) { Text("Done") } },
-    )
-}
-
-@Composable
-private fun ManageApp(
+internal fun ManageApp(
     app: LibraryApp,
     store: LibraryStore,
     quick: List<LibraryApp>,
     launch: () -> Unit,
+    refresh: () -> Unit,
     close: () -> Unit,
 ) {
     val ctx = LocalContext.current
@@ -150,9 +135,11 @@ private fun ManageApp(
     val home = store.home.getString("pins", "").orEmpty().split('|').filter { it.isNotBlank() }
     val pinned = id in store.pins
     var advanced by remember { mutableStateOf(false) }
-    LibraryDialog(app.label, close) {
-        Caption(app.pkg)
+    NexActionSheet(app.label, close, app) {
         if (advanced) {
+            BackHandler { advanced = false }
+            NexMenuAction("Application actions", Glyph.Left, compact = true) { advanced = false }
+            Caption(app.pkg, modifier = Modifier.padding(horizontal = MenuStyle.gap))
             var alias by remember { mutableStateOf(prefs.getString("alias:" + id, "").orEmpty()) }
             OutlinedTextField(
                 alias,
@@ -160,13 +147,9 @@ private fun ManageApp(
                 label = { Text("Search alias") },
                 singleLine = true,
             )
-            TextButton(
-                onClick = {
-                    prefs.edit().putString("alias:" + id, alias.trim()).apply()
-                    close()
-                }
-            ) {
-                Text("Save alias")
+            NexMenuAction("Save alias", Glyph.Save) {
+                prefs.edit().putString("alias:" + id, alias.trim()).apply()
+                close()
             }
             Section("Search classification")
             val key = "cat:" + app.pkg
@@ -185,58 +168,61 @@ private fun ManageApp(
                 label = { Text("Custom term") },
                 singleLine = true,
             )
-            TextButton(
-                enabled = category.isNotBlank(),
-                onClick = {
-                    val term = category.trim()
-                    prefs
-                        .edit()
-                        .putString("categories", JSONArray((custom + term).distinct()).toString())
-                        .putString(key, term)
-                        .apply()
-                    close()
-                },
-            ) {
-                Text("Add and assign")
+            NexMenuAction("Add and assign", Glyph.Add, enabled = category.isNotBlank()) {
+                val term = category.trim()
+                prefs
+                    .edit()
+                    .putString("categories", JSONArray((custom + term).distinct()).toString())
+                    .putString(key, term)
+                    .apply()
+                close()
             }
             (listOf("Automatic") + custom + baseCategories).distinct().forEach { term ->
-                Choice(term, (current ?: "Automatic") == term, Modifier.fillMaxWidth()) {
+                NexSelectionMenu(term, (current ?: "Automatic") == term, Modifier.fillMaxWidth()) {
                     prefs.edit().putString(key, term.takeUnless { it == "Automatic" }).apply()
                     close()
                 }
             }
         } else {
-            LinkRow("Launch") {
+            NexMenuAction("Launch", Glyph.Launch) {
                 close()
                 launch()
             }
-            LinkRow(if (pinned) "Unpin from Quick Access" else "Pin to Quick Access") {
+            NexMenuAction(
+                if (pinned) "Unpin from Quick Access" else "Pin to Quick Access",
+                if (pinned) Glyph.Unpin else Glyph.Pin,
+            ) {
                 store.pins = if (pinned) store.pins - id else store.pins + id
                 close()
             }
-            val position = quick.indexOfFirst { it.id == id }
-            fun move(delta: Int) {
-                store.move(id, delta, quick.map { it.id }.toSet())
-                close()
-            }
-            if (position > 0) LinkRow("Move earlier") { move(-1) }
-            if (position >= 0 && position < quick.lastIndex) LinkRow("Move later") { move(1) }
-            LinkRow(if (id in home) "Remove from HOME QUICKLINK" else "Add to HOME QUICKLINK") {
+            if (pinned)
+                NexReorderControl("Quick Access", quick, id) { delta ->
+                    store.move(id, delta, quick.map { it.id }.toSet())
+                    refresh()
+                }
+            NexMenuAction(
+                if (id in home) "Remove from HOME QUICKLINK" else "Add to HOME QUICKLINK",
+                if (id in home) Glyph.Remove else Glyph.Add,
+            ) {
                 store.home
                     .edit()
                     .putString("pins", (if (id in home) home - id else home + id).joinToString("|"))
                     .apply()
                 close()
             }
-            LinkRow(if (hidden) "Unhide application" else "Hide application") {
+            MenuDivider()
+            NexMenuAction(
+                if (hidden) "Unhide application" else "Hide application",
+                if (hidden) Glyph.Show else Glyph.Hide,
+            ) {
                 prefs.edit().putBoolean("hidden:" + id, !hidden).apply()
                 close()
             }
-            LinkRow("App information") {
+            NexMenuAction("Application information", Glyph.Info) {
                 close()
                 ctx.tryOpen(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, uri))
             }
-            LinkRow("Advanced", "Search alias and classification") { advanced = true }
+            NexMenuAction("Advanced", Glyph.Settings) { advanced = true }
             val uninstall = Intent(Intent.ACTION_DELETE, uri)
             val removable =
                 remember(app) {
@@ -246,11 +232,18 @@ private fun ManageApp(
                         }
                         .getOrDefault(false)
                 }
-            if (removable)
-                LinkRow("Uninstall", "Android confirmation required", Amber) {
+            if (removable) {
+                MenuDivider()
+                NexMenuAction(
+                    "Uninstall",
+                    Glyph.Trash,
+                    danger = true,
+                    detail = "Android confirmation required",
+                ) {
                     close()
                     ctx.tryOpen(uninstall)
                 }
+            }
         }
     }
 }
@@ -301,7 +294,7 @@ internal fun CommandLibrary(
     val now = remember { System.currentTimeMillis() }
     val hidden = remember(revision) { store.hidden() }
     val aliases = remember(revision) { store.aliases() }
-    val pins = remember(revision) { store.pins }
+    var pins by remember(revision) { mutableStateOf(store.pins) }
     val view =
         remember(inventory, hidden, discover, pins, usage, order) {
             libraryView(inventory.orEmpty(), hidden, discover, pins, usage, order, now)
@@ -502,13 +495,13 @@ internal fun CommandLibrary(
     inventory
         ?.firstOrNull { it.id == menu }
         ?.let { app ->
-            ManageApp(app, store, shown.quick, { launch(app) }) {
+            ManageApp(app, store, shown.quick, { launch(app) }, { pins = store.pins }) {
                 menu = null
                 revision++
             }
         }
     if (options)
-        LibraryDialog("INDEX", { options = false }) {
+        NexActionSheet("INDEX options", { options = false }) {
             if (canJump) {
                 Section("Jump to letter")
                 FlowRow {
@@ -526,17 +519,22 @@ internal fun CommandLibrary(
                                 options = false
                                 scope.launch { state.scrollToItem(first + letters.indexOf(letter)) }
                             },
-                            modifier = Modifier.widthIn(min = 48.dp),
+                            modifier =
+                                Modifier.sizeIn(
+                                        minWidth = MenuStyle.target,
+                                        minHeight = MenuStyle.target,
+                                    )
+                                    .semantics { contentDescription = "Jump to $letter" },
                             contentPadding = PaddingValues(6.dp),
                         ) {
-                            Text(letter)
+                            Text(letter, color = MenuStyle.accent, fontFamily = MenuStyle.meta)
                         }
                     }
                 }
             }
             Section("Library order")
             LibraryOrder.entries.forEach { sort ->
-                Choice(sort.title, sort == order, Modifier.fillMaxWidth()) {
+                NexSelectionMenu(sort.title, sort == order, Modifier.fillMaxWidth()) {
                     order = sort
                     prefs.edit().putString("sort", sort.name).apply()
                     scope.launch { state.requestScrollToItem(0) }
@@ -556,9 +554,9 @@ internal fun CommandLibrary(
                     "Uses only launches from NEX//OS on this device. Frequency and recency sorts need launch history."
             )
             var confirm by remember { mutableStateOf(false) }
-            TextButton(onClick = { confirm = true }) { Text("Clear launch history") }
+            NexMenuAction("Clear launch history", Glyph.Trash, danger = true) { confirm = true }
             if (confirm)
-                Confirm(
+                NexConfirmationDialog(
                     "Clear history?",
                     "Removes all local launch counts and times. Pins are kept.",
                     "Clear",
@@ -571,7 +569,7 @@ internal fun CommandLibrary(
             if (!privacy) NexSwitch("Show hidden this visit", discover) { discover = it }
             Section("Layout")
             listOf("Compact", "Comfortable", "List").forEach { item ->
-                Choice(item, layout == item, Modifier.fillMaxWidth()) {
+                NexSelectionMenu(item, layout == item, Modifier.fillMaxWidth()) {
                     layout = item
                     prefs.edit().putString("layout", item).apply()
                 }

@@ -442,21 +442,19 @@ internal fun WeatherSettings(state: PulseState, ctx: Context) {
             Section("Manual coordinates")
             OutlinedTextField(lat, { lat = it }, label = { Text("Latitude") }, singleLine = true)
             OutlinedTextField(lon, { lon = it }, label = { Text("Longitude") }, singleLine = true)
-            Button(onClick = { state.setLocation(lat.trim(), lon.trim()) }) {
-                Text("Save location")
-            }
+            NexMenuAction("Save location", Glyph.Save) { state.setLocation(lat.trim(), lon.trim()) }
             Text(state.status, color = if (state.status.startsWith("Invalid")) Amber else Mist)
         }
         Section("Temperature units")
         listOf("Fahrenheit", "Celsius").forEachIndexed { index, name ->
-            Choice(name, state.celsius == (index == 1), Modifier.fillMaxWidth()) {
+            NexSelectionMenu(name, state.celsius == (index == 1), Modifier.fillMaxWidth()) {
                 state.setUnits(index == 1)
             }
         }
         Section("Refresh interval")
         Caption("Ultra Saver always uses manual refresh.")
         listOf(0, 5, 10, 15, 30, 60, -1).forEach { n ->
-            Choice(
+            NexSelectionMenu(
                 when (n) {
                     0 -> "Managed by ECO"
                     -1 -> "Manual only"
@@ -512,43 +510,38 @@ private fun WeatherLocationPicker(state: PulseState, ctx: Context) {
         Caption(
             "Looking up a place name may send the saved coordinates to Android’s location provider."
         )
-        TextButton(
-            enabled = !busy,
-            onClick = {
-                val lat = state.latitude
-                val lon = state.longitude
-                scope.launch {
-                    busy = true
-                    try {
-                        val name =
-                            withContext(Dispatchers.IO) {
-                                @Suppress("DEPRECATION")
-                                runCatching {
-                                        android.location
-                                            .Geocoder(ctx)
-                                            .getFromLocation(lat.toDouble(), lon.toDouble(), 1)
-                                            ?.firstOrNull()
-                                            ?.let {
-                                                listOfNotNull(
-                                                        it.locality ?: it.subAdminArea,
-                                                        it.adminArea,
-                                                        it.countryName,
-                                                    )
-                                                    .distinct()
-                                                    .joinToString(", ")
-                                            }
-                                    }
-                                    .getOrNull()
-                            }
-                        if (!name.isNullOrBlank()) state.nameCoordinates(lat, lon, name)
-                        message = if (name.isNullOrBlank()) "No place name available" else ""
-                    } finally {
-                        busy = false
-                    }
+        NexMenuAction("Look up saved coordinates", Glyph.Location, enabled = !busy) {
+            val lat = state.latitude
+            val lon = state.longitude
+            scope.launch {
+                busy = true
+                try {
+                    val name =
+                        withContext(Dispatchers.IO) {
+                            @Suppress("DEPRECATION")
+                            runCatching {
+                                    android.location
+                                        .Geocoder(ctx)
+                                        .getFromLocation(lat.toDouble(), lon.toDouble(), 1)
+                                        ?.firstOrNull()
+                                        ?.let {
+                                            listOfNotNull(
+                                                    it.locality ?: it.subAdminArea,
+                                                    it.adminArea,
+                                                    it.countryName,
+                                                )
+                                                .distinct()
+                                                .joinToString(", ")
+                                        }
+                                }
+                                .getOrNull()
+                        }
+                    if (!name.isNullOrBlank()) state.nameCoordinates(lat, lon, name)
+                    message = if (name.isNullOrBlank()) "No place name available" else ""
+                } finally {
+                    busy = false
                 }
-            },
-        ) {
-            Text("Look up saved coordinates")
+            }
         }
     }
     Text(
@@ -561,52 +554,38 @@ private fun WeatherLocationPicker(state: PulseState, ctx: Context) {
         label = { Text("City or postal code") },
         singleLine = true,
     )
-    Button(
-        enabled = !busy && query.trim().length >= 2,
-        onClick = {
-            scope.launch {
-                busy = true
-                results = emptyList()
-                message = "Searching…"
-                try {
-                    results = findWeatherPlaces(query.trim())
-                    message =
-                        if (results.isEmpty()) "No matches. Try a city name."
-                        else "Select a location"
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    message = "Search unavailable. Try again."
-                } finally {
-                    busy = false
-                }
+    NexMenuAction("Search locations", Glyph.Search, enabled = !busy && query.trim().length >= 2) {
+        scope.launch {
+            busy = true
+            results = emptyList()
+            message = "Searching…"
+            try {
+                results = findWeatherPlaces(query.trim())
+                message =
+                    if (results.isEmpty()) "No matches. Try a city name." else "Select a location"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                message = "Search unavailable. Try again."
+            } finally {
+                busy = false
             }
-        },
-    ) {
-        Text("Search locations")
+        }
     }
     results.forEach { place ->
-        TextButton(
-            onClick = {
-                state.setLocation(place.lat, place.lon, place.label, place.country)
-                results = emptyList()
-                message = "Location saved"
-            }
-        ) {
-            Text(place.label)
+        NexMenuAction(place.label, Glyph.Location) {
+            state.setLocation(place.lat, place.lon, place.label, place.country)
+            results = emptyList()
+            message = "Location saved"
         }
     }
-    TextButton(
-        onClick = {
-            if (
-                ctx.checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) ==
-                    android.content.pm.PackageManager.PERMISSION_GRANTED
-            )
-                locate()
-            else permission.launch(android.Manifest.permission.ACCESS_COARSE_LOCATION)
-        }
-    ) {
-        Text("Use recent device location")
+    NexMenuAction("Use recent device location", Glyph.Location) {
+        if (
+            ctx.checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+        )
+            locate()
+        else permission.launch(android.Manifest.permission.ACCESS_COARSE_LOCATION)
     }
     Text(message, fontSize = 12.sp)
 }
